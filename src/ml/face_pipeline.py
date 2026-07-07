@@ -6,7 +6,6 @@ Provides face embedding extraction and worker identification.
 import numpy as np
 import dlib
 import face_recognition_models
-from sklearn.svm import SVC
 import streamlit as st
 
 
@@ -47,96 +46,51 @@ def get_face_embeddings(image_np):
 
 
 # =========================
-# 🔹 TRAIN SVM MODEL
+# 🔹 LOAD REGISTERED WORKER EMBEDDINGS
 # =========================
-@st.cache_resource
-def get_trained_model():
-
+def _load_worker_embeddings():
     from src.database.db import get_all_workers
 
     X = []
     y = []
 
-    workers = get_all_workers()
-
-    if not workers:
-        return None
-
-    for worker in workers:
+    for worker in get_all_workers():
         embedding = worker.get("face_embedding")
         worker_id = worker.get("worker_id")
 
         if embedding and worker_id:
             X.append(np.array(embedding))
-            y.append(worker_id)   # KEEP STRING ID (IMPORTANT)
+            y.append(worker_id)  # KEEP STRING ID (IMPORTANT)
 
-    if len(X) < 2:
-        return None  # SVM needs at least 2 classes
-
-    clf = SVC(kernel="linear", probability=True, class_weight="balanced")
-
-    try:
-        clf.fit(X, y)
-    except Exception as e:
-        st.warning(f"Model training failed: {e}")
-        return None
-
-    return {
-        "clf": clf,
-        "X": X,
-        "y": y
-    }
+    return X, y
 
 
 # =========================
-# 🔹 TRAIN REFRESH
+# 🔹 PREDICT WORKER BY FACE (nearest-neighbor distance match)
 # =========================
-def train_classifier():
-    get_trained_model.clear()
-    model_data = get_trained_model()
-    return model_data is not None
+FACE_MATCH_THRESHOLD = 0.6
 
 
-# =========================
-# 🔹 PREDICT WORKER BY FACE
-# =========================
 def predict_worker_by_face(image_np):
 
     encodings = get_face_embeddings(image_np)
 
     detected_worker = {}
 
-    model_data = get_trained_model()
-
-    if not model_data:
-        return detected_worker, [], len(encodings)
-
-    clf = model_data["clf"]
-    X_train = model_data["X"]
-    y_train = model_data["y"]
+    X_train, y_train = _load_worker_embeddings()
 
     all_workers = list(set(y_train))
 
-    threshold = 0.6
+    if not X_train:
+        return detected_worker, all_workers, len(encodings)
 
     for encoding in encodings:
 
-        # ---------------- PREDICT ----------------
-        predicted_id = clf.predict([encoding])[0]  # STRING ID
+        distances = [np.linalg.norm(stored - encoding) for stored in X_train]
+        best_idx = int(np.argmin(distances))
 
-        # ---------------- GET STORED EMBEDDING ----------------
-        try:
-            idx = y_train.index(predicted_id)
-        except ValueError:
-            continue
-
-        stored_embedding = X_train[idx]
-
-        # ---------------- DISTANCE CHECK ----------------
-        distance = np.linalg.norm(stored_embedding - encoding)
-
-        if distance <= threshold:
-            detected_worker[predicted_id] = True
+        if distances[best_idx] <= FACE_MATCH_THRESHOLD:
+            detected_worker[y_train[best_idx]] = True
 
     return detected_worker, all_workers, len(encodings)
 
@@ -158,4 +112,5 @@ def get_single_face_embedding(image_np):
 # 🔹 CHECK MODEL STATUS
 # =========================
 def is_face_model_available():
-    return get_trained_model() is not None
+    X_train, _ = _load_worker_embeddings()
+    return len(X_train) > 0

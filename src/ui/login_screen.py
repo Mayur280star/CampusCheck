@@ -6,17 +6,17 @@ import time
 from src.database.db import (
     admin_login,
     create_admin,
+    check_admin_exists,
     create_worker,
-    get_all_workers
+    get_all_workers,
+    is_login_locked,
+    record_failed_login,
+    reset_login_attempts
 )
 
 from src.ml.face_pipeline import (
     predict_worker_by_face,
     get_face_embeddings
-)
-
-from src.ml.voice_pipeline import (
-    get_voice_embedding
 )
 
 
@@ -25,39 +25,149 @@ from src.ml.voice_pipeline import (
 # =========================
 def login_screen():
 
-    c1, c2 = st.columns(2, vertical_alignment='center', gap="large")
-
-    with c1:
-        st.title("🔐 Smart Workforce System")
-
-    with c2:
-        if st.button("Go Back", type="secondary"):
-            st.session_state.clear()
-            st.rerun()
-
+    st.title("🔐 Smart Workforce System")
     st.divider()
 
-    mode = st.radio("Select Mode", ["Login", "Register"])
-    role = st.radio("Select Role", ["Admin", "Worker"])
+    teacher_tab, admin_tab = st.tabs(["👩‍🏫 Teacher", "👨‍💼 Admin"])
 
-    # =========================================================
-    # LOGIN FLOW
-    # =========================================================
-    if mode == "Login":
+    with teacher_tab:
+        _teacher_flow()
 
-        # ================= ADMIN LOGIN =================
-        if role == "Admin":
+    with admin_tab:
+        _admin_flow()
 
-            st.subheader("Admin Login")
 
+# =========================
+# TEACHER: LOGIN + SIGN UP (unified, one camera, no retake)
+# =========================
+def _teacher_flow():
+    st.subheader("👋 Teacher Check-In")
+    st.caption("Look at the camera — we'll recognize you automatically.")
+
+    if "force_signup" not in st.session_state:
+        st.session_state.force_signup = False
+
+    if st.button("📝 I'm new here — Register instead", use_container_width=True):
+        st.session_state.force_signup = True
+
+    photo = st.camera_input("Look at the camera", key="teacher_cam")
+
+    if not photo:
+        return
+
+    img = np.array(Image.open(photo))
+
+    # Cache the face-scan result by photo identity so typing in the name
+    # field or clicking buttons doesn't re-trigger a fresh scan every rerun.
+    if st.session_state.get("last_scanned_photo_id") != photo.file_id:
+        with st.spinner("Scanning your face..."):
+            detected, all_ids, num_faces = predict_worker_by_face(img)
+        st.session_state.last_scanned_photo_id = photo.file_id
+        st.session_state.last_scan_result = (detected, all_ids, num_faces)
+
+    detected, all_ids, num_faces = st.session_state.last_scan_result
+
+    # Consume the "register instead" flag immediately (one-shot) — otherwise
+    # clicking it once would permanently skip face recognition forever after.
+    skip_recognition = st.session_state.force_signup
+    st.session_state.force_signup = False
+
+    if not skip_recognition:
+
+        if num_faces == 0:
+            st.warning("No face detected — make sure your face is clearly visible and try again.")
+            return
+
+        if num_faces > 1:
+            st.warning("Multiple faces detected — make sure only one person is in frame.")
+            return
+
+        if detected:
+            worker_id = list(detected.keys())[0]
+            all_workers = get_all_workers()
+            worker = next((w for w in all_workers if w["worker_id"] == worker_id), None)
+
+            if worker:
+                st.session_state.user = {
+                    "role": "worker",
+                    "id": worker_id,
+                    "data": worker
+                }
+                st.success(f"Welcome {worker.get('name')}! Taking you to your dashboard...")
+                time.sleep(1)
+                st.rerun()
+            return
+
+        st.info("We don't recognize you yet. Enter your name below to register — using the photo you just took.")
+
+    # ================= INLINE REGISTRATION (reuses the same photo) =================
+    st.divider()
+    st.subheader("📝 Register as a New Teacher")
+
+    with st.form("teacher_signup_form"):
+        name = st.text_input("Your full name", key="new_teacher_name")
+        submitted = st.form_submit_button("✅ Register as New Teacher", use_container_width=True)
+
+    if submitted:
+
+        if not name.strip():
+            st.warning("Please enter your name.")
+            return
+
+        face_emb = get_face_embeddings(img)
+
+        if not face_emb:
+            st.error("Couldn't read your face from that photo — please retake it and try again.")
+            return
+
+        result = create_worker(
+            name=name.strip(),
+            hourly_rate=0,
+            face_embedding=face_emb[0].tolist()
+        )
+
+        if result:
+            worker = result[0]
+            st.session_state.user = {
+                "role": "worker",
+                "id": worker["worker_id"],
+                "data": worker
+            }
+            st.success(f"Welcome aboard, {name.strip()}!")
+            st.caption("Your admin will set your hourly rate from the dashboard.")
+            time.sleep(1)
+            st.rerun()
+        else:
+            st.error("Registration failed — please try again.")
+
+
+# =========================
+# ADMIN: LOGIN / REGISTER
+# =========================
+def _admin_flow():
+    login_tab, register_tab = st.tabs(["🔓 Login", "📝 Register"])
+
+    with login_tab:
+        st.subheader("Admin Login")
+
+        with st.form("admin_login_form"):
             username = st.text_input("Username")
             password = st.text_input("Password", type="password")
+            login_clicked = st.form_submit_button("Login as Admin", use_container_width=True)
 
-            if st.button("Login as Admin"):
+        if login_clicked:
 
+            locked, retry_after = is_login_locked(username) if username else (False, 0)
+
+            if locked:
+                minutes = max(1, retry_after // 60)
+                st.error(f"Too many failed attempts. Try again in ~{minutes} minute(s).")
+
+            else:
                 admin = admin_login(username, password)
 
                 if admin:
+                    reset_login_attempts(username)
                     st.session_state.user = {
                         "role": "admin",
                         "data": admin
@@ -66,231 +176,34 @@ def login_screen():
                     st.rerun()
 
                 else:
+                    record_failed_login(username)
                     st.error("Invalid credentials")
 
-        # ================= WORKER LOGIN =================
-        else:
+    with register_tab:
+        st.subheader("Register New Admin")
 
-            st.subheader("Worker Login (Face OR Voice)")
+        with st.form("admin_register_form"):
+            username = st.text_input("Username", key="admin_reg_username")
+            password = st.text_input("Password", type="password", key="admin_reg_password")
+            name = st.text_input("Full Name", key="admin_reg_name")
+            register_clicked = st.form_submit_button("Register Admin", use_container_width=True)
 
-            login_mode = st.radio("Choose Login Method", ["Face Login", "Voice Login"])
+        if register_clicked:
 
-            worker_id = None
-            show_register = False
+            if username and password and name:
 
-            img = None
-            audio_bytes = None
-
-            # =================================================
-            # FACE LOGIN
-            # =================================================
-            if login_mode == "Face Login":
-
-                photo = st.camera_input("Position your face")
-
-                if photo:
-                    img = np.array(Image.open(photo))
-
-                    with st.spinner("Scanning face..."):
-
-                        detected, all_ids, num_faces = predict_worker_by_face(img)
-
-                        if num_faces == 0:
-                            st.warning("No face detected")
-                        elif num_faces > 1:
-                            st.warning("Multiple faces detected")
-                        else:
-
-                            if detected:
-
-                                worker_id = list(detected.keys())[0]
-
-                                all_workers = get_all_workers()
-                                worker = next(
-                                    (w for w in all_workers if w["worker_id"] == worker_id),
-                                    None)
-
-                                if worker:
-                                    st.session_state.user = {
-                                        "role": "worker",
-                                        "id": worker_id,
-                                        "data": worker
-                                    }
-
-                                    st.success(f"Welcome {worker.get('name')}!")
-                                    time.sleep(1)
-                                    st.rerun()
-
-                            else:
-                                st.info("Face not recognized")
-                                show_register = True
-
-            # =================================================
-            # VOICE LOGIN
-            # =================================================
-            else:
-
-                st.info("Record your voice")
-
-                audio_data = st.audio_input("Voice Capture")
-
-                if audio_data:
-
-                    audio_bytes = audio_data.read()
-
-                    with st.spinner("Analyzing voice..."):
-
-                        voice_embedding = get_voice_embedding(audio_bytes)
-
-                        if voice_embedding is None:
-                            st.error("Could not process voice")
-
-                        else:
-
-                            workers = get_all_workers()
-
-                            best_match = None
-                            best_score = float("inf")
-
-                            for w in workers:
-
-                                if w.get("voice_embedding"):
-
-                                    stored = np.array(w["voice_embedding"])
-
-                                    distance = np.linalg.norm(stored - voice_embedding)
-
-                                    if distance < best_score:
-                                        best_score = distance
-                                        best_match = w
-
-                            if best_match and best_score < 0.6:
-
-                                st.session_state.user = {
-                                    "role": "worker",
-                                    "id": best_match["worker_id"],
-                                    "data": best_match
-                                }
-
-                                st.success(f"Welcome {best_match.get('name')}!")
-                                time.sleep(1)
-                                st.rerun()
-
-                            else:
-                                st.info("Voice not recognized")
-                                show_register = True
-
-            # ================= REGISTER FALLBACK =================
-            if show_register:
-
-                st.divider()
-                st.subheader("Register New Worker")
-
-                name = st.text_input("Enter Name")
-                hourly_rate = st.number_input("Hourly Rate", min_value=0)
-
-                if st.button("Create Worker Profile"):
-
-                    if not name:
-                        st.warning("Enter name")
-                        st.stop()
-
-                    if img is None:
-                        st.warning("Face not captured")
-                        st.stop()
-
-                    face_emb = get_face_embeddings(img)
-
-                    if not face_emb:
-                        st.error("Face embedding failed")
-                        st.stop()
-
-                    voice_emb = None
-                    if audio_bytes:
-                        voice_emb = get_voice_embedding(audio_bytes)
-                        if voice_emb is not None:
-                            voice_emb = voice_emb.tolist()
-
-                    result = create_worker(
-                        name=name,
-                        hourly_rate=hourly_rate,
-                        face_embedding=face_emb[0].tolist(),
-                        voice_embedding=voice_emb
-                    )
-
-                    if result:
-                        st.success("Worker registered successfully")
-                        time.sleep(1)
-                        st.rerun()
-                    else:
-                        st.error("Registration failed")
-
-    # =========================================================
-    # REGISTER FLOW (ADMIN + WORKER)
-    # =========================================================
-    else:
-
-        st.subheader("Register")
-
-        # ================= ADMIN REGISTER =================
-        if role == "Admin":
-
-            username = st.text_input("Username")
-            password = st.text_input("Password", type="password")
-            name = st.text_input("Full Name")
-
-            if st.button("Register Admin"):
-
-                if username and password and name:
-
-                    create_admin(username, password, name)
-                    st.success("Admin registered")
-                    st.rerun()
+                if check_admin_exists(username):
+                    st.error(f"Username '{username}' is already taken — please choose another, or log in from the Login tab if it's yours.")
 
                 else:
-                    st.warning("Fill all fields")
+                    result = create_admin(username, password, name)
 
-        # ================= WORKER REGISTER =================
-        else:
+                    if result:
+                        st.success("Admin registered! Switch to the Login tab to sign in.")
+                        time.sleep(1.5)
+                        st.rerun()
+                    else:
+                        st.error(f"Username '{username}' is already taken — please choose another.")
 
-            st.subheader("Register Worker")
-
-            name = st.text_input("Worker Name")
-            hourly_rate = st.number_input("Hourly Rate", min_value=0)
-
-            photo = st.camera_input("Capture Face")
-            audio_data = st.audio_input("Voice Capture")
-
-            if st.button("Register Worker"):
-
-                if not name or photo is None:
-                    st.warning("Required fields missing")
-                    st.stop()
-
-                img = np.array(Image.open(photo))
-
-                face_emb = get_face_embeddings(img)
-
-                if not face_emb:
-                    st.error("Face not detected")
-                    st.stop()
-
-                voice_emb = None
-
-                if audio_data:
-                    audio_bytes = audio_data.read()
-                    voice_emb = get_voice_embedding(audio_bytes)
-
-                    if voice_emb is not None:
-                        voice_emb = voice_emb.tolist()
-
-                create_worker(
-                    name=name,
-                    hourly_rate=hourly_rate,
-                    face_embedding=face_emb[0].tolist(),
-                    voice_embedding=voice_emb
-                )
-
-                st.success("Worker registered successfully")
-                time.sleep(1)
-                st.rerun()
+            else:
+                st.warning("Fill all fields")

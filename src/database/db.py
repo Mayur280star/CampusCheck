@@ -1,12 +1,56 @@
 from src.database.config import supabase
 import bcrypt
+import streamlit as st
 
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+from dateutil import parser as dateutil_parser
 import pytz
 
-ist = pytz.timezone("Asia/Kolkata")
+IST = pytz.timezone("Asia/Kolkata")
 
-now = datetime.now(ist).isoformat()
+
+# =========================
+# 🕒 TIME HELPERS
+# =========================
+def _parse_utc(ts: str) -> datetime:
+    """Parse a stored ISO timestamp (any offset, any fractional-second
+    precision, or legacy naive) into an aware UTC datetime. Postgres/PostgREST
+    can return a variable number of fractional-second digits, which trips up
+    datetime.fromisoformat() on Python <3.11 — dateutil handles it robustly."""
+    dt = dateutil_parser.isoparse(ts)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def format_ist(ts, fmt="%d-%m-%Y %I:%M:%S %p") -> str:
+    """Shared formatter so callers don't reimplement timezone conversion."""
+    if not ts:
+        return ""
+    return _parse_utc(ts).astimezone(IST).strftime(fmt)
+
+
+def _close_session(record, closed_manually=False) -> float:
+    check_in_time = _parse_utc(record["check_in"])
+    now = datetime.now(timezone.utc)
+
+    hours = (now - check_in_time).total_seconds() / 3600
+
+    update = {
+        "check_out": now.isoformat(),
+        "hours_worked": round(hours, 2),
+        "is_overtime": hours > 8
+    }
+    if closed_manually:
+        update["closed_manually"] = True
+
+    supabase.table("attendance_logs") \
+        .update(update) \
+        .eq("id", record["id"]) \
+        .execute()
+
+    return round(hours, 2)
+
 
 # =========================
 # 🔐 AUTH (ADMIN)
@@ -29,14 +73,21 @@ def check_admin_exists(username):
 
 
 def create_admin(username, password, name):
+    from postgrest.exceptions import APIError
+
     data = {
         "username": username,
         "password": hash_pass(password),
         "name": name
     }
 
-    res = supabase.table("admins").insert(data).execute()
-    return res.data
+    try:
+        res = supabase.table("admins").insert(data).execute()
+        return res.data
+    except APIError as e:
+        if e.code == "23505":  # unique_violation
+            return None
+        raise
 
 
 def admin_login(username, password):
@@ -55,8 +106,61 @@ def admin_login(username, password):
 
 
 # =========================
+# 🔒 LOGIN THROTTLING
+# =========================
+MAX_LOGIN_ATTEMPTS = 5
+LOCKOUT_MINUTES = 15
+
+
+def _get_login_attempt(username):
+    res = supabase.table("login_attempts") \
+        .select("*") \
+        .eq("username", username) \
+        .execute()
+
+    return res.data[0] if res.data else None
+
+
+def is_login_locked(username):
+    """Returns (locked: bool, retry_after_seconds: int)."""
+    attempt = _get_login_attempt(username)
+
+    if not attempt or not attempt.get("locked_until"):
+        return False, 0
+
+    locked_until = _parse_utc(attempt["locked_until"])
+    remaining = (locked_until - datetime.now(timezone.utc)).total_seconds()
+
+    if remaining <= 0:
+        return False, 0
+
+    return True, int(remaining)
+
+
+def record_failed_login(username):
+    attempt = _get_login_attempt(username)
+    failed_count = (attempt.get("failed_count", 0) if attempt else 0) + 1
+
+    data = {"username": username, "failed_count": failed_count, "locked_until": None}
+
+    if failed_count >= MAX_LOGIN_ATTEMPTS:
+        locked_until = datetime.now(timezone.utc) + timedelta(minutes=LOCKOUT_MINUTES)
+        data["failed_count"] = 0
+        data["locked_until"] = locked_until.isoformat()
+
+    supabase.table("login_attempts").upsert(data, on_conflict="username").execute()
+
+
+def reset_login_attempts(username):
+    supabase.table("login_attempts") \
+        .upsert({"username": username, "failed_count": 0, "locked_until": None}, on_conflict="username") \
+        .execute()
+
+
+# =========================
 # 👷 WORKERS
 # =========================
+@st.cache_data(ttl=30)
 def get_all_workers():
     res = supabase.table("workers").select("*").execute()
     return res.data or []
@@ -71,31 +175,29 @@ def get_worker_by_id(worker_id):
     return res.data[0] if res.data else None
 
 
-def create_worker(name, hourly_rate=0, face_embedding=None, voice_embedding=None):
+def create_worker(name, hourly_rate=0, face_embedding=None):
     data = {
         "name": name,
         "hourly_rate": hourly_rate,
-        "face_embedding": face_embedding,
-        "voice_embedding": voice_embedding
+        "face_embedding": face_embedding
     }
 
     res = supabase.table("workers").insert(data).execute()
+    get_all_workers.clear()
     return res.data
 
 
+def update_worker_hourly_rate(worker_id, hourly_rate):
+    supabase.table("workers") \
+        .update({"hourly_rate": hourly_rate}) \
+        .eq("worker_id", worker_id) \
+        .execute()
+    get_all_workers.clear()
+
+
 # =========================
-# 🎤 VOICE + FACE HELPERS
+# 🎯 FACE HELPERS
 # =========================
-def get_all_worker_voice_embeddings():
-    workers = get_all_workers()
-
-    # return dict: {worker_id: embedding}
-    return {
-        w["worker_id"]: w.get("voice_embedding")
-        for w in workers if w.get("voice_embedding")
-    }
-
-
 def get_all_worker_face_embeddings():
     workers = get_all_workers()
 
@@ -108,13 +210,9 @@ def get_all_worker_face_embeddings():
 # =========================
 # ⏱️ ATTENDANCE
 # =========================
-def check_in_worker(worker_id):
+def check_in_worker(worker_id, area_name=None):
 
-    from datetime import datetime
-    import pytz
-
-    ist = pytz.timezone("Asia/Kolkata")
-    now = datetime.now(ist).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
 
     existing = supabase.table("attendance_logs") \
         .select("*") \
@@ -128,7 +226,8 @@ def check_in_worker(worker_id):
     supabase.table("attendance_logs").insert({
         "worker_id": worker_id,
         "check_in": now,
-        "check_out": None
+        "check_out": None,
+        "area_name": area_name
     }).execute()
 
     return {"status": True, "msg": "Check-in successful"}
@@ -145,56 +244,101 @@ def check_out_worker(worker_id):
     if not res.data:
         return {"status": False, "msg": "No active session"}
 
-    record = res.data[0]
-
-    # =========================
-    # SAFE DATETIME PARSING
-    # =========================
-    raw_time = record["check_in"]
-
-    # normalize ISO format safely
-    if "." in raw_time:
-        date_part, micro = raw_time.split(".")
-        micro = (micro + "000000")[:6]   # force 6 digits
-        raw_time = f"{date_part}.{micro}"
-
-    check_in_time = datetime.fromisoformat(raw_time.replace("Z", ""))
-
-    now = datetime.utcnow()
-
-    hours = (now - check_in_time).total_seconds() / 3600
-
-    supabase.table("attendance_logs") \
-        .update({
-            "check_out": now.isoformat(),
-            "hours_worked": round(hours, 2),
-            "is_overtime": hours > 8
-        }) \
-        .eq("id", record["id"]) \
-        .execute()
+    hours = _close_session(res.data[0])
 
     return {
         "status": True,
-        "msg": f"Worked {round(hours,2)} hrs",
-        "hours": round(hours,2)
+        "msg": f"Worked {hours} hrs",
+        "hours": hours
     }
 
-def get_worker_attendance(worker_id):
+
+# =========================
+# 🕒 STALE SESSION ADMIN TOOLS
+# =========================
+def get_open_attendance_sessions():
     res = supabase.table("attendance_logs") \
         .select("*") \
-        .eq("worker_id", worker_id) \
+        .is_("check_out", None) \
         .execute()
 
+    logs = res.data or []
+    names = {w["worker_id"]: w["name"] for w in get_all_workers()}
+
+    for log in logs:
+        log["worker_name"] = names.get(log["worker_id"], "Unknown")
+        log["hours_open"] = round(
+            (datetime.now(timezone.utc) - _parse_utc(log["check_in"])).total_seconds() / 3600,
+            2
+        )
+
+    return logs
+
+
+def force_checkout_worker(log_id):
+    res = supabase.table("attendance_logs").select("*").eq("id", log_id).execute()
+
+    if not res.data:
+        return {"status": False, "msg": "Session not found"}
+
+    record = res.data[0]
+
+    if record.get("check_out"):
+        return {"status": False, "msg": "Session already closed"}
+
+    hours = _close_session(record, closed_manually=True)
+
+    return {"status": True, "msg": f"Force-closed. Worked {hours} hrs", "hours": hours}
+
+
+def get_worker_attendance(worker_id, start_date=None, end_date=None):
+    """start_date/end_date are date objects (inclusive), interpreted as IST
+    calendar days since that's the timezone the school/admin operate in."""
+    query = supabase.table("attendance_logs") \
+        .select("*") \
+        .eq("worker_id", worker_id)
+
+    if start_date:
+        start_dt = IST.localize(datetime.combine(start_date, datetime.min.time()))
+        query = query.gte("check_in", start_dt.astimezone(timezone.utc).isoformat())
+    if end_date:
+        end_dt = IST.localize(datetime.combine(end_date, datetime.max.time()))
+        query = query.lte("check_in", end_dt.astimezone(timezone.utc).isoformat())
+
+    res = query.execute()
     return res.data or []
+
+
+def get_worker_today_status(worker_id):
+    """Returns a summary of the worker's attendance for the current IST day."""
+    today = datetime.now(timezone.utc).astimezone(IST).date()
+    logs = get_worker_attendance(worker_id, today, today)
+
+    open_log = next((log for log in logs if not log.get("check_out")), None)
+
+    if open_log:
+        return {
+            "checked_in": True,
+            "since": format_ist(open_log["check_in"], "%I:%M %p")
+        }
+
+    completed_today = [log for log in logs if log.get("check_out")]
+    hours_today = sum((log.get("hours_worked") or 0) for log in completed_today)
+
+    return {
+        "checked_in": False,
+        "sessions_today": len(completed_today),
+        "hours_today": round(hours_today, 2)
+    }
 
 
 # =========================
 # 💰 PAYROLL
 # =========================
-def calculate_worker_salary(worker_id):
-    logs = get_worker_attendance(worker_id)
-    worker = get_worker_by_id(worker_id)
-
+def calculate_worker_salary(worker, logs):
+    """Pure computation over already-fetched worker/logs — callers that
+    already have this data (e.g. admin_screen's per-worker loop) shouldn't
+    re-fetch it from the DB just to compute salary stats."""
     if not worker:
         return None
 
@@ -212,4 +356,124 @@ def calculate_worker_salary(worker_id):
         "total_hours": round(total_hours, 2),
         "overtime_hours": round(overtime_hours, 2),
         "salary": round(salary, 2)
+    }
+
+
+# =========================
+# 📍 ATTENDANCE AREAS (admin-drawn map boxes, one per building/campus)
+# =========================
+def get_attendance_areas():
+    res = supabase.table("attendance_areas").select("*").order("name").execute()
+    return res.data or []
+
+
+def create_attendance_area(name, min_lat, max_lat, min_lon, max_lon):
+    data = {
+        "name": name,
+        "min_lat": min_lat,
+        "max_lat": max_lat,
+        "min_lon": min_lon,
+        "max_lon": max_lon
+    }
+    res = supabase.table("attendance_areas").insert(data).execute()
+    return res.data
+
+
+def delete_attendance_area(area_id):
+    supabase.table("attendance_areas").delete().eq("id", area_id).execute()
+
+
+def find_matching_area(lat, lon):
+    """Returns the first configured area containing (lat, lon), else None."""
+    from src.geo import is_within_box
+
+    for area in get_attendance_areas():
+        if is_within_box(lat, lon, area["min_lat"], area["max_lat"], area["min_lon"], area["max_lon"]):
+            return area
+
+    return None
+
+
+# =========================
+# ⚙️ APP SETTINGS
+# =========================
+_DEFAULT_EXPECTED_START = "08:00:00"
+
+
+def get_app_settings():
+    res = supabase.table("app_settings").select("*").eq("id", 1).execute()
+
+    if res.data:
+        return res.data[0]
+
+    default = {"id": 1, "expected_start_time": _DEFAULT_EXPECTED_START}
+    supabase.table("app_settings").insert(default).execute()
+    return default
+
+
+def update_app_settings(expected_start_time):
+    supabase.table("app_settings") \
+        .update({"expected_start_time": expected_start_time}) \
+        .eq("id", 1) \
+        .execute()
+    return get_app_settings()
+
+
+# =========================
+# 📊 OVERVIEW DASHBOARD STATS
+# =========================
+def get_attendance_logs_for_date(target_date):
+    """All workers' attendance rows for a single IST calendar day, in one query."""
+    start_dt = IST.localize(datetime.combine(target_date, datetime.min.time()))
+    end_dt = IST.localize(datetime.combine(target_date, datetime.max.time()))
+
+    res = supabase.table("attendance_logs") \
+        .select("*") \
+        .gte("check_in", start_dt.astimezone(timezone.utc).isoformat()) \
+        .lte("check_in", end_dt.astimezone(timezone.utc).isoformat()) \
+        .execute()
+
+    return res.data or []
+
+
+def get_overview_stats(target_date=None):
+    from datetime import time as dt_time
+
+    target_date = target_date or datetime.now(timezone.utc).astimezone(IST).date()
+
+    workers = get_all_workers()
+    logs_today = get_attendance_logs_for_date(target_date)
+    settings = get_app_settings()
+
+    expected_start_time = None
+    expected_start_str = settings.get("expected_start_time")
+    if expected_start_str:
+        h, m, s = (expected_start_str.split(":") + ["0", "0"])[:3]
+        expected_start_time = dt_time(int(h), int(m), int(s))
+
+    logs_by_worker = {}
+    for log in logs_today:
+        logs_by_worker.setdefault(log["worker_id"], []).append(log)
+
+    late = 0
+    currently_checked_in = 0
+
+    for logs in logs_by_worker.values():
+        earliest = min(logs, key=lambda log: log["check_in"])
+        check_in_ist = _parse_utc(earliest["check_in"]).astimezone(IST).time()
+
+        if expected_start_time and check_in_ist > expected_start_time:
+            late += 1
+
+        if any(not log.get("check_out") for log in logs):
+            currently_checked_in += 1
+
+    present = len(logs_by_worker)
+
+    return {
+        "total": len(workers),
+        "present": present,
+        "absent": len(workers) - present,
+        "late": late,
+        "currently_checked_in": currently_checked_in
     }

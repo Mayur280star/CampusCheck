@@ -1,6 +1,6 @@
 import os
 from dotenv import load_dotenv
-from supabase import create_client, Client
+from postgrest import SyncPostgrestClient
 
 # 👇 Go 2 levels up to reach project root
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../"))
@@ -22,4 +22,7 @@ if not url or not url.startswith("https://"):
 if not key:
     raise ValueError("❌ Missing Supabase Key")
 
-supabase: Client = create_client(url, key)
+supabase = SyncPostgrestClient(
+    f"{url}/rest/v1",
+    headers={"apikey": key, "Authorization": f"Bearer {key}"}
+)
