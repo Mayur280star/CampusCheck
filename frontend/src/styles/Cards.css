@@ -1,0 +1,37 @@
+.featureGrid article, .stepsGrid div, .card, .statCard, .authAccessCard, .dashboardHeroCard, .dashboardPreview {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(var(--surface-rgb), 0.88);
+  box-shadow: var(--shadow-soft);
+  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+}
+.featureGrid article:hover, .stepsGrid div:hover, .card:hover, .statCard:hover {
+  transform: translateY(-4px);
+  border-color: rgba(31, 157, 103, 0.28);
+  box-shadow: var(--shadow);
+}
+.card { padding: 20px; }
+.cardHeader, .hero, .panelHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.sectionLabel { font-weight: 800; font-size: 16px; }
+.cardLabel { color: var(--muted); font-size: 13px; font-weight: 800; }
+.statsGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.statCard { padding: 18px; }
+.statIcon { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; background: var(--surface-3); color: var(--primary); }
+.cardValue { margin-top: 8px; font-size: 30px; font-weight: 800; }
+.statCaption { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.heroBadge, .pill, .statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.pillNeutral { color: var(--muted); }
+.statusMessage { margin: 13px 0; padding: 12px 14px; border-radius: 14px; font-size: 14px; font-weight: 800; }
+.status-danger { color: var(--danger); background: rgba(184, 74, 63, 0.08); border: 1px solid rgba(184, 74, 63, 0.18); }
+.status-success { color: var(--success); background: rgba(22, 138, 85, 0.08); border: 1px solid rgba(22, 138, 85, 0.18); }

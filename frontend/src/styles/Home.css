@@ -1,0 +1,90 @@
+.landingPage { width: min(1180px, calc(100% - 40px)); margin: 0 auto; padding: 52px 0 72px; }
+.landingHero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(420px, 0.82fr);
+  gap: 32px;
+  align-items: center;
+  min-height: calc(100vh - 210px);
+  position: relative;
+}
+.landingHero::before {
+  content: '';
+  position: absolute;
+  inset: 7% -4% auto 35%;
+  height: 280px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(68, 107, 80, 0.20), rgba(31, 157, 103, 0.12), rgba(138, 163, 145, 0.16));
+  filter: blur(42px);
+  z-index: -1;
+  animation: gradientFloat 7s ease-in-out infinite alternate;
+}
+.heroCopy h1 { margin: 12px 0 0; font-size: clamp(42px, 6vw, 74px); line-height: 1; letter-spacing: 0; max-width: 760px; }
+.heroCopy p { max-width: 650px; color: var(--muted); font-size: 18px; line-height: 1.7; }
+.heroActions { margin-top: 26px; }
+.dashboardPreview {
+  padding: 18px;
+  border-radius: 26px;
+  overflow: hidden;
+  animation: floatPreview 5.5s ease-in-out infinite;
+  background:
+    linear-gradient(145deg, rgba(var(--surface-rgb), 0.94), rgba(228, 238, 228, 0.70)),
+    var(--surface);
+}
+.previewTopbar { display: flex; gap: 7px; padding-bottom: 16px; }
+.previewTopbar span { width: 10px; height: 10px; border-radius: 999px; background: var(--secondary); opacity: 0.65; }
+.previewGrid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.previewChart, .chartPlaceholder {
+  height: 210px;
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 18px;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(246, 241, 232, 0.72), rgba(228, 238, 228, 0.84));
+}
+:root[data-theme='dark'] .previewChart,
+:root[data-theme='dark'] .chartPlaceholder {
+  background: linear-gradient(180deg, rgba(32, 44, 37, 0.82), rgba(38, 56, 45, 0.78));
+}
+.previewChart span, .chartPlaceholder span { flex: 1; border-radius: 999px 999px 6px 6px; background: linear-gradient(180deg, var(--primary), var(--accent)); min-height: 34px; }
+.chartPlaceholder span:nth-child(1) { height: 42%; }
+.chartPlaceholder span:nth-child(2) { height: 78%; }
+.chartPlaceholder span:nth-child(3) { height: 58%; }
+.chartPlaceholder span:nth-child(4) { height: 90%; }
+.chartPlaceholder span:nth-child(5) { height: 66%; }
+.chartPlaceholder span:nth-child(6) { height: 82%; }
+.contentSection, .ctaSection { padding: 54px 0; }
+.sectionHeading { max-width: 720px; margin-bottom: 22px; }
+.sectionHeading h2, .ctaSection h2, .dashboardHeroCard h2 { margin: 8px 0 0; font-size: clamp(28px, 4vw, 44px); line-height: 1.1; }
+.featureGrid, .stepsGrid, .settingsGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.featureGrid article, .stepsGrid div { padding: 22px; }
+.featureGrid article svg { color: var(--primary); transition: transform 180ms ease, color 180ms ease; }
+.featureGrid article:hover svg { color: var(--accent); transform: translateY(-2px) rotate(-3deg); }
+.featureGrid h3 { margin: 14px 0 8px; }
+.featureGrid p, .stepsGrid p, .dashboardHeroCard p, .ctaSection p { color: var(--muted); line-height: 1.6; }
+.stepsGrid span { display: inline-flex; margin-bottom: 14px; color: var(--primary); font-weight: 800; }
+.statsStrip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  padding: 18px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, var(--primary-dark), #22312a);
+  color: #fff;
+}
+.statsStrip div { display: grid; gap: 4px; padding: 14px; }
+.statsStrip strong { font-size: 34px; }
+.statsStrip span { color: rgba(255, 255, 255, 0.74); }
+.statsStrip.compact { grid-template-columns: repeat(2, 1fr); background: var(--surface-2); color: var(--text); padding: 0; }
+.statsStrip.compact span { color: var(--muted); }
+.ctaSection {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  border-radius: 28px;
+  background:
+    linear-gradient(135deg, rgba(68, 107, 80, 0.12), rgba(31, 157, 103, 0.08)),
+    rgba(var(--surface-rgb), 0.88);
+  border: 1px solid var(--line);
+}

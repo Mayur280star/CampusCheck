@@ -1,0 +1,68 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --bg: #f6f1e8;
+  --bg-rgb: 246, 241, 232;
+  --surface: #fffdf8;
+  --surface-rgb: 255, 253, 248;
+  --surface-2: #eee9df;
+  --surface-3: #e4eee4;
+  --text: #22312a;
+  --muted: #6d746d;
+  --line: rgba(64, 81, 70, 0.16);
+  --primary: #446b50;
+  --primary-dark: #2f5039;
+  --secondary: #8aa391;
+  --accent: #1f9d67;
+  --success: #168a55;
+  --danger: #b84a3f;
+  --warning: #b9812f;
+  --shadow: 0 26px 70px rgba(34, 49, 42, 0.15);
+  --shadow-soft: 0 14px 34px rgba(34, 49, 42, 0.10);
+  --radius: 18px;
+}
+
+:root[data-theme='dark'] {
+  --bg: #111813;
+  --bg-rgb: 17, 24, 19;
+  --surface: #18221c;
+  --surface-rgb: 24, 34, 28;
+  --surface-2: #202c25;
+  --surface-3: #26382d;
+  --text: #edf3ea;
+  --muted: #aab7aa;
+  --line: rgba(226, 234, 222, 0.14);
+  --primary: #9db99f;
+  --primary-dark: #c7d8c3;
+  --secondary: #74957a;
+  --accent: #54d08f;
+  --success: #54d08f;
+  --danger: #f0897e;
+  --warning: #e5bd74;
+  --shadow: 0 26px 70px rgba(0, 0, 0, 0.36);
+  --shadow-soft: 0 14px 34px rgba(0, 0, 0, 0.28);
+}
+
+* { box-sizing: border-box; }
+html { min-height: 100%; scroll-behavior: smooth; }
+body, #root { min-height: 100%; }
+body {
+  margin: 0;
+  overflow-x: hidden;
+  font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(68, 107, 80, 0.14), transparent 32rem),
+    radial-gradient(circle at bottom right, rgba(31, 157, 103, 0.10), transparent 30rem),
+    var(--bg);
+  color: var(--text);
+  transition: background 260ms ease, color 260ms ease;
+}
+button, input, select { font: inherit; }
+button { border: 0; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 3px solid rgba(31, 157, 103, 0.32); outline-offset: 3px; }
+
+.appRoot { min-height: 100vh; display: flex; flex-direction: column; }
+.muted, .hint { color: var(--muted); }
+.hint { margin-top: 6px; font-size: 14px; line-height: 1.55; }
+.eyebrow { color: var(--primary); font-size: 12px; font-weight: 800; letter-spacing: 0; text-transform: uppercase; }

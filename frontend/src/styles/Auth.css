@@ -1,0 +1,40 @@
+.authPage {
+  min-height: calc(100vh - 82px);
+  display: grid;
+  place-items: center;
+  padding: 42px 20px;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(68, 107, 80, 0.16), transparent 32%),
+    radial-gradient(circle at 80% 30%, rgba(31, 157, 103, 0.11), transparent 30%);
+}
+.authAccessCard {
+  width: min(500px, 100%);
+  padding: 28px;
+  background: rgba(var(--surface-rgb), 0.88);
+  backdrop-filter: blur(18px);
+  animation: slideUp 420ms ease both;
+}
+.authCardHeader { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
+.authCardHeader h1 { margin: 0; font-size: 28px; }
+.authCardHeader p { margin: 5px 0 0; color: var(--muted); }
+.authFormSlot { margin-top: 16px; }
+.authSwitchText { display: flex; justify-content: center; gap: 6px; margin-top: 18px; color: var(--muted); font-size: 14px; }
+.authSwitchText button { padding: 0; background: transparent; color: var(--primary); cursor: pointer; font-weight: 800; }
+.cameraCard {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.cameraPreview, .imagePreview {
+  display: block;
+  width: 100%;
+  height: 330px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #101812;
+  object-fit: contain;
+}
+.previewBlock { margin-top: 16px; }

@@ -1,0 +1,35 @@
+.field { display: grid; gap: 7px; margin-top: 12px; }
+.fieldLabel { color: var(--muted); font-size: 13px; font-weight: 800; }
+.formGrid { display: grid; gap: 13px; margin-top: 14px; }
+.input {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(var(--surface-rgb), 0.92);
+  color: var(--text);
+  outline: none;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+.input::placeholder { color: color-mix(in srgb, var(--muted) 72%, transparent); }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(31, 157, 103, 0.13); }
+.inputWrap { position: relative; display: flex; align-items: center; }
+.inputWrap > svg { position: absolute; left: 13px; color: var(--muted); pointer-events: none; }
+.inputWithIcon { padding-left: 40px; }
+.inputWithAction { padding-right: 44px; }
+.inputAction {
+  position: absolute;
+  right: 9px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.inputAction:hover { background: var(--surface-2); color: var(--accent); }
+.formActions { margin-top: 16px; }
+.forgotPassword { display: inline-flex; margin-top: 12px; padding: 0; background: transparent; color: var(--primary); cursor: pointer; font-weight: 800; }
