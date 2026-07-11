@@ -1,0 +1,58 @@
+.logo { display: inline-flex; align-items: center; gap: 12px; text-align: left; }
+.logoMark {
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+  color: #fff;
+  font-weight: 800;
+}
+.logoName, .logoText { display: block; }
+.logoName { font-weight: 800; line-height: 1.1; }
+.logoText { margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.publicNav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 24px;
+  padding: 18px 42px;
+  background: rgba(var(--surface-rgb), 0.78);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 8px 26px rgba(34, 49, 42, 0.06);
+}
+.publicNavLinks { display: flex; justify-content: center; gap: 8px; }
+.publicNavLinks button {
+  position: relative;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 800;
+  transition: color 180ms ease, background 180ms ease;
+}
+.publicNavLinks button::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.publicNavLinks button:hover, .publicNavLinks .navLinkActive { background: var(--surface-2); color: var(--text); }
+.publicNavLinks button:hover::after, .publicNavLinks .navLinkActive::after { opacity: 1; transform: scaleX(1); }
+.publicNavActions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.mobileMenuButton { display: none; }
