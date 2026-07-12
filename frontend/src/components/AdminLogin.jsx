@@ -28,10 +28,12 @@ export function AdminLogin({ onAuthed }) {
     }
   }
 
+  const isLockout = /too many failed|locked/i.test(error)
+
   return (
     <div>
       <div className="sectionLabel">Admin login</div>
-      <StatusMessage>{error}</StatusMessage>
+      <StatusMessage tone={isLockout ? 'warning' : 'danger'}>{error}</StatusMessage>
 
       <div className="formGrid">
         <label className="field">

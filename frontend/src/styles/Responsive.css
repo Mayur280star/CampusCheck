@@ -1,24 +1,66 @@
+/* ===== Tablet ===== */
 @media (max-width: 1020px) {
   .landingHero, .attendanceCapturePage { grid-template-columns: 1fr; }
-  .dashboardLayout, .sidebarCollapsed { grid-template-columns: 1fr; }
-  .sidebar { position: relative; height: auto; }
-  .sidebarNav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sidebarCollapsed .sidebarItem span, .sidebarCollapsed .logoName, .sidebarCollapsed .logoText { display: block; }
   .statsGrid, .featureGrid, .stepsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .publicFooter { grid-template-columns: 1fr 1fr; }
 }
-@media (max-width: 720px) {
+
+/* ===== Mobile dashboard: off-canvas drawer sidebar ===== */
+@media (max-width: 900px) {
+  .dashboardLayout,
+  .dashboardLayout.sidebarCollapsed { grid-template-columns: 1fr; }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 264px;
+    overflow-y: auto;
+    background: var(--surface);
+    transform: translateX(-100%);
+    transition: transform 240ms ease;
+    z-index: 70;
+  }
+  .sidebar.sidebarMobileOpen { transform: translateX(0); box-shadow: var(--shadow); }
+
+  /* Neutralize the desktop icon-collapse mode while in the mobile drawer. */
+  .sidebarCollapsed .sidebar { align-items: stretch; }
+  .sidebarCollapsed .sidebarItem { justify-content: flex-start; padding: 0 12px; }
+  .sidebarCollapsed .sidebarItem span,
+  .sidebarCollapsed .logoName,
+  .sidebarCollapsed .logoText { display: inline; }
+
+  .sidebarBackdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 65;
+  }
+  .mobileNavToggle { display: inline-flex; }
+  .sidebarCollapseBtn { display: none; }  /* collapse is a desktop-only affordance */
+  .mobileNavClose { display: inline-flex; }
+
+  .dashboardTopbar { padding: 14px 16px; }
+  .dashboardTopbar h1 { font-size: 19px; }
+  .dashboardContent { padding: 18px 14px 44px; }
+}
+
+/* ===== Small phones ===== */
+@media (max-width: 640px) {
   .publicNav { grid-template-columns: 1fr; padding: 16px; }
-  .publicNavLinks { justify-content: flex-start; overflow-x: auto; }
+  .publicNavLinks { justify-content: flex-start; overflow-x: auto; order: 3; }
   .publicNavActions, .buttonGroup, .formActions { justify-content: flex-start; }
   .landingPage { width: min(100% - 28px, 1180px); padding-top: 28px; }
-  .dashboardContent, .dashboardTopbar { padding-left: 16px; padding-right: 16px; }
-  .dashboardTopbar, .cardHeader, .hero { flex-direction: column; }
-  .statsGrid, .featureGrid, .stepsGrid, .settingsGrid, .filterGrid, .publicFooter { grid-template-columns: 1fr; }
-  .sidebarNav { grid-template-columns: 1fr; }
-  .cameraFrame { height: 340px; }
+
+  .statsGrid, .featureGrid, .stepsGrid, .settingsGrid, .filterGrid, .publicFooter,
+  .compactStats { grid-template-columns: 1fr; }
+  .cardHeader, .hero, .workerHero, .adminHero { flex-direction: column; }
+  .cardHeader .buttonGroup, .hero .heroBadge { align-self: flex-start; }
+
+  .cameraFrame { height: 320px; }
   .cameraPreview, .imagePreview { height: 260px; }
   .authPage { place-items: start center; }
   .mobileMenuButton { display: inline-flex; }
-  .publicNavLinks { order: 3; }
 }

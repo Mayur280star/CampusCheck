@@ -44,6 +44,21 @@ export const api = {
   workerTodayStatus: (workerId) =>
     requestJson(`/worker/today-status?worker_id=${encodeURIComponent(workerId)}`),
 
+  workerHistory: (workerId, startDate, endDate) =>
+    requestJson(
+      `/worker/history?worker_id=${encodeURIComponent(workerId)}&start_date=${encodeURIComponent(
+        startDate,
+      )}&end_date=${encodeURIComponent(endDate)}`,
+    ),
+
+  workerProfile: (workerId) => requestJson(`/worker/profile?worker_id=${encodeURIComponent(workerId)}`),
+
+  updateWorkerProfile: (payload) =>
+    requestJson('/worker/profile', {
+      method: 'PUT',
+      body: payload,
+    }),
+
   workerLoginById: (workerId) =>
     requestJson('/worker/login', {
       method: 'POST',
@@ -56,13 +71,29 @@ export const api = {
       body: { image_base64: imageBase64 },
     }),
 
+  // Randomized blink challenge (server-signed) — fetch one per verification attempt.
+  livenessChallenge: () => requestJson('/worker/liveness-challenge'),
+
+  // Blink-liveness + identity. workerId optional (set it to re-verify a known teacher).
+  faceVerify: ({ frames, workerId, token } = {}) =>
+    requestJson('/worker/face-verify', {
+      method: 'POST',
+      body: { frames, worker_id: workerId ?? null, token: token ?? null },
+    }),
+
   workerAttendanceAreas: () => requestJson('/worker/attendance-areas'),
 
 
-  workerCheckIn: (workerId, areaName) =>
+  workerCheckIn: (workerId, areaName, coords) =>
     requestJson('/worker/check-in', {
       method: 'POST',
-      body: { worker_id: workerId, area_name: areaName },
+      body: {
+        worker_id: workerId,
+        area_name: areaName ?? null,
+        lat: coords?.lat ?? null,
+        lon: coords?.lon ?? null,
+        accuracy: coords?.accuracy ?? null,
+      },
     }),
 
   workerCheckOut: (workerId) =>

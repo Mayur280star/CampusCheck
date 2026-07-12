@@ -1,0 +1,240 @@
+/* ============================================================
+   Teacher attendance: location gate + check-in/out actions
+   ============================================================ */
+
+/* Live status badge in the hero */
+.heroBadge.badgeLive {
+  border-color: rgba(22, 138, 85, 0.35);
+  background: rgba(22, 138, 85, 0.10);
+  color: var(--success);
+}
+.liveDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.liveDot.liveDotOn {
+  background: var(--success);
+  box-shadow: 0 0 0 0 rgba(22, 138, 85, 0.55);
+  animation: livePulse 1.8s ease-out infinite;
+}
+@keyframes livePulse {
+  0% { box-shadow: 0 0 0 0 rgba(22, 138, 85, 0.55); }
+  70% { box-shadow: 0 0 0 10px rgba(22, 138, 85, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(22, 138, 85, 0); }
+}
+
+/* Location state row */
+.locPanel { display: grid; gap: 4px; }
+.locState {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  animation: locFade 320ms ease both;
+}
+@keyframes locFade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.locBody { min-width: 0; display: grid; gap: 10px; }
+.locTitle { font-weight: 800; font-size: 16px; }
+.locIcon,
+.locRadar {
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: rgba(var(--surface-rgb), 0.9);
+  color: var(--primary);
+}
+
+/* State colour accents */
+.locSuccess { border-color: rgba(22, 138, 85, 0.28); background: rgba(22, 138, 85, 0.07); }
+.locSuccess .locIcon { color: var(--success); }
+.locWarning { border-color: rgba(185, 129, 47, 0.30); background: rgba(185, 129, 47, 0.08); }
+.locWarning .locIcon { color: var(--warning); }
+.locDanger { border-color: rgba(184, 74, 63, 0.28); background: rgba(184, 74, 63, 0.07); }
+.locDanger .locIcon { color: var(--danger); }
+.locNeutral .locIcon { color: var(--muted); }
+
+/* Locating: gentle radar sweep */
+.locLocating { border-color: rgba(68, 107, 80, 0.28); }
+.locRadar { color: var(--accent); position: relative; overflow: hidden; }
+.locRadar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  border: 2px solid var(--accent);
+  opacity: 0.6;
+  animation: radarPing 1.6s ease-out infinite;
+}
+@keyframes radarPing {
+  0% { transform: scale(0.6); opacity: 0.7; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+.locRetry { margin-top: 4px; }
+
+/* Matched-area chip */
+.areaChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: start;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 13px;
+  color: var(--success);
+  background: rgba(22, 138, 85, 0.12);
+  border: 1px solid rgba(22, 138, 85, 0.24);
+}
+
+/* Coordinate readout */
+.coordGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.coordGrid > div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(var(--surface-rgb), 0.75);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 3px;
+}
+.coordGrid span { color: var(--muted); font-size: 12px; font-weight: 700; }
+.coordGrid strong { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
+
+/* Big check-in / check-out actions */
+.bigActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+.checkBtn {
+  min-height: 64px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 17px;
+  transition: transform 180ms ease, box-shadow 180ms ease, opacity 180ms ease, filter 180ms ease;
+}
+.checkBtn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-soft); }
+.checkBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+.checkInBtn {
+  color: #fff;
+  border-color: var(--primary);
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+}
+.checkOutBtn {
+  color: var(--danger);
+  border-color: rgba(184, 74, 63, 0.30);
+  background: rgba(184, 74, 63, 0.08);
+}
+
+@media (max-width: 640px) {
+  .coordGrid { grid-template-columns: 1fr 1fr; }
+  .bigActions { grid-template-columns: 1fr; }
+}
+
+/* ============================================================
+   Admin: attendance areas manager (Leaflet map + list)
+   ============================================================ */
+.areasManager { display: grid; gap: 12px; }
+.areasLayout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; }
+.areasMapCol { display: grid; gap: 10px; min-width: 0; }
+.mapToolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mapToolbar .hint { margin-top: 0; flex: 1; min-width: 220px; }
+.areasMap {
+  width: 100%;
+  height: 460px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  z-index: 0;
+}
+.areasSideCol { display: grid; gap: 6px; align-content: start; }
+.areasList { display: grid; gap: 10px; margin: 8px 0 4px; }
+.areaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.areaRowName { font-weight: 800; }
+.areaRowMeta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.newAreaBox {
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
+.newAreaField { margin: 4px 0 0; }
+.newAreaHint { margin-top: 2px; }
+.newAreaActions { justify-content: flex-start; margin-top: 6px; }
+
+/* Late cutoff */
+.cutoffRow { display: flex; align-items: flex-end; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.cutoffField { margin: 0; min-width: 200px; }
+
+@media (max-width: 860px) {
+  .areasLayout { grid-template-columns: 1fr; }
+}
+
+/* ============================================================
+   Live face scan (blink liveness) overlay
+   ============================================================ */
+.scanStage { position: relative; border-radius: 16px; overflow: hidden; }
+.scanOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 18px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.55));
+}
+.scanBlink {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(31, 157, 103, 0.92);
+  color: #fff;
+  font-weight: 800;
+  font-size: 16px;
+  animation: livePulse 1s ease-out infinite;
+}
+.scanProgress {
+  width: min(320px, 90%);
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.3);
+  overflow: hidden;
+}
+.scanProgressFill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 160ms linear; }
+
+.verifyPanel { display: grid; gap: 12px; margin-top: 8px; }
+.verifyHint { margin-top: 0; }

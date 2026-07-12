@@ -195,6 +195,60 @@ def update_worker_hourly_rate(worker_id, hourly_rate):
     get_all_workers.clear()
 
 
+# Editable teacher profile fields. The `workers` table has no dedicated columns
+# for these, so they live in the (otherwise unused) `voice_embedding` jsonb column
+# as a small JSON blob. Swap to real columns later without touching callers.
+_PROFILE_FIELDS = ("email", "phone", "department", "subject")
+
+
+def _profile_from_row(worker_id, row):
+    extra = row.get("voice_embedding")
+    if not isinstance(extra, dict):
+        extra = {}
+    profile = {"worker_id": worker_id, "name": row.get("name") or ""}
+    for f in _PROFILE_FIELDS:
+        profile[f] = extra.get(f) or ""
+    return profile
+
+
+def get_worker_profile(worker_id):
+    res = supabase.table("workers") \
+        .select("worker_id,name,voice_embedding") \
+        .eq("worker_id", worker_id) \
+        .limit(1) \
+        .execute()
+    if not res.data:
+        return None
+    return _profile_from_row(worker_id, res.data[0])
+
+
+def update_worker_profile(worker_id, name=None, **fields):
+    res = supabase.table("workers") \
+        .select("voice_embedding") \
+        .eq("worker_id", worker_id) \
+        .limit(1) \
+        .execute()
+    if not res.data:
+        return None
+
+    extra = res.data[0].get("voice_embedding")
+    if not isinstance(extra, dict):
+        extra = {}
+
+    for f in _PROFILE_FIELDS:
+        value = fields.get(f)
+        if value is not None:
+            extra[f] = value.strip()
+
+    updates = {"voice_embedding": extra}
+    if name is not None and name.strip():
+        updates["name"] = name.strip()
+
+    supabase.table("workers").update(updates).eq("worker_id", worker_id).execute()
+    get_all_workers.clear()
+    return get_worker_profile(worker_id)
+
+
 # =========================
 # 🎯 FACE HELPERS
 # =========================
@@ -367,13 +421,11 @@ def get_attendance_areas():
     return res.data or []
 
 
-def create_attendance_area(name, min_lat, max_lat, min_lon, max_lon):
+def create_attendance_area(name, polygon):
+    """`polygon` is a list of [lat, lon] vertices describing the geofence boundary."""
     data = {
         "name": name,
-        "min_lat": min_lat,
-        "max_lat": max_lat,
-        "min_lon": min_lon,
-        "max_lon": max_lon
+        "polygon": polygon,
     }
     res = supabase.table("attendance_areas").insert(data).execute()
     return res.data
@@ -385,10 +437,10 @@ def delete_attendance_area(area_id):
 
 def find_matching_area(lat, lon):
     """Returns the first configured area containing (lat, lon), else None."""
-    from src.geo import is_within_box
+    from src.geo import is_within_area
 
     for area in get_attendance_areas():
-        if is_within_box(lat, lon, area["min_lat"], area["max_lat"], area["min_lon"], area["max_lon"]):
+        if is_within_area(lat, lon, area):
             return area
 
     return None

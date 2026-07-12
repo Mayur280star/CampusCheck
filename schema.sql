@@ -20,15 +20,23 @@ create table attendance_logs (
     check_out timestamptz,
     hours_worked numeric,
     is_overtime boolean default false,
-    closed_manually boolean default false
+    closed_manually boolean default false,
+    area_name text
 );
 
-create table school_config (
-    id int primary key,
-    school_lat double precision,
-    school_lon double precision,
-    radius_m double precision default 150,
-    updated_at timestamptz
+-- Admin-drawn geofences. Each area is a polygon: a JSON array of [lat, lon]
+-- vertices. Check-in is allowed when a teacher's location falls inside any area.
+create table attendance_areas (
+    id uuid primary key default gen_random_uuid(),
+    name text not null,
+    polygon jsonb not null,
+    created_at timestamptz default now()
+);
+
+-- Single-row app configuration (id is always 1).
+create table app_settings (
+    id int primary key default 1,
+    expected_start_time text default '08:00:00'
 );
 
 create table login_attempts (

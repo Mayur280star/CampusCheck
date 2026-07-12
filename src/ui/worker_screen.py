@@ -11,7 +11,7 @@ from src.database.db import (
     get_attendance_areas,
     get_worker_today_status
 )
-from src.geo import is_within_box
+from src.geo import is_within_area
 
 
 def _render_status_banner(worker_id):
@@ -86,13 +86,7 @@ def _render_location_gate(areas):
         loc = st.session_state.geo_location
 
         matched_area = next(
-            (
-                area for area in areas
-                if is_within_box(
-                    loc["lat"], loc["lon"],
-                    area["min_lat"], area["max_lat"], area["min_lon"], area["max_lon"]
-                )
-            ),
+            (area for area in areas if is_within_area(loc["lat"], loc["lon"], area)),
             None
         )
 

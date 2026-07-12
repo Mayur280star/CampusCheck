@@ -3,11 +3,12 @@ import { Eye, EyeOff, Lock, User } from 'lucide-react'
 import { api } from '../apiClient'
 import { StatusMessage } from './StatusMessage'
 
-export function AdminRegister() {
+export function AdminRegister({ onModeChange }) {
   const [adminUsername, setAdminUsername] = useState('')
   const [adminPassword, setAdminPassword] = useState('')
   const [adminFullName, setAdminFullName] = useState('')
   const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
   const [error, setError] = useState('')
   const [showPassword, setShowPassword] = useState(false)
 
@@ -20,8 +21,14 @@ export function AdminRegister() {
 
     setBusy(true)
     try {
-      await api.adminRegister(adminUsername.trim(), adminPassword, adminFullName.trim())
-      setError('Admin registered successfully. You can now log in.')
+      const res = await api.adminRegister(adminUsername.trim(), adminPassword, adminFullName.trim())
+      if (res && res.ok === false) {
+        setError(res.error || 'Admin registration failed')
+        return
+      }
+      setDone(true)
+      setError('Admin registered successfully. Taking you to login…')
+      setTimeout(() => onModeChange?.('login'), 1200)
     } catch (e) {
       setError(e?.message || 'Admin registration failed')
     } finally {
@@ -64,8 +71,8 @@ export function AdminRegister() {
       </div>
 
       <div className="formActions">
-        <button className="btn btnPrimary" onClick={handleAdminRegister} disabled={busy}>
-          {busy ? 'Registering...' : 'Register Admin'}
+        <button className="btn btnPrimary" onClick={handleAdminRegister} disabled={busy || done}>
+          {busy ? 'Registering...' : done ? 'Registered ✓' : 'Register Admin'}
         </button>
       </div>
     </div>

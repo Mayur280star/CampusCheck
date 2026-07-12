@@ -8,38 +8,54 @@ import { api } from '../../apiClient'
 
 const DEFAULT_CENTER = [20.5937, 78.9629] // India-ish
 
-function toRectBoundsFromLatLngs(latLngs) {
-  // Leaflet.draw rectangle returns polygon-like latLngs; we convert to min/max.
-  const points = (latLngs && latLngs[0]) || []
-  if (!points.length) return null
+// Areas are stored as polygons ([[lat, lon], ...]). Older rows may still be
+// lat/lon boxes — support both so the map never crashes on legacy data.
+function areaToLatLngs(area) {
+  if (Array.isArray(area?.polygon) && area.polygon.length >= 3) {
+    return area.polygon.map((p) => [p[0], p[1]])
+  }
+  if (area?.min_lat != null) {
+    return [
+      [area.min_lat, area.min_lon],
+      [area.min_lat, area.max_lon],
+      [area.max_lat, area.max_lon],
+      [area.max_lat, area.min_lon],
+    ]
+  }
+  return []
+}
 
-  const lats = points.map((p) => p.lat)
-  const lngs = points.map((p) => p.lng)
-
-  const min_lat = Math.min(...lats)
-  const max_lat = Math.max(...lats)
-  const min_lon = Math.min(...lngs)
-  const max_lon = Math.max(...lngs)
-
-  return { min_lat, max_lat, min_lon, max_lon }
+function areaCentroid(area) {
+  const pts = areaToLatLngs(area)
+  if (!pts.length) return null
+  const lat = pts.reduce((s, p) => s + p[0], 0) / pts.length
+  const lon = pts.reduce((s, p) => s + p[1], 0) / pts.length
+  return [lat, lon]
 }
 
 export function AdminLeafletAreasMap() {
   const mapElRef = useRef(null)
   const mapRef = useRef(null)
-  const featureGroupRef = useRef(null)
-  const drawControlRef = useRef(null)
-  const drawnRectRef = useRef(null)
+  const areasLayerRef = useRef(null)
+  const drawnLayerRef = useRef(null)
+  const drawnItemsRef = useRef(null)
+  const locateDotRef = useRef(null)
+  const locateCircleRef = useRef(null)
 
   const [areas, setAreas] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [selectedBounds, setSelectedBounds] = useState(null)
+  const [selectedPolygon, setSelectedPolygon] = useState(null) // [[lat, lon], ...]
   const [areaName, setAreaName] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function reloadAreas() {
+    const res = await api.attendanceAreas()
+    setAreas(Array.isArray(res?.areas) ? res.areas : [])
+  }
 
   useEffect(() => {
     let cancelled = false
-
     async function load() {
       setLoading(true)
       setError('')
@@ -49,95 +65,120 @@ export function AdminLeafletAreasMap() {
         if (!res?.ok) throw new Error(res?.error || 'Failed to load attendance areas')
         setAreas(Array.isArray(res?.areas) ? res.areas : [])
       } catch (e) {
-        if (cancelled) return
-        setError(e?.message || 'Failed to load attendance areas')
-        setAreas([])
+        if (!cancelled) {
+          setError(e?.message || 'Failed to load attendance areas')
+          setAreas([])
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
-
     load()
     return () => {
       cancelled = true
     }
   }, [])
 
-  const centerZoom = useMemo(() => {
-    if (!areas.length) return { center: DEFAULT_CENTER, zoom: 5 }
-
+  const initialView = useMemo(() => {
+    const centroids = areas.map(areaCentroid).filter(Boolean)
+    if (!centroids.length) return { center: DEFAULT_CENTER, zoom: 5 }
     const center = [
-      areas.reduce((s, a) => s + (a.min_lat + a.max_lat) / 2, 0) / areas.length,
-      areas.reduce((s, a) => s + (a.min_lon + a.max_lon) / areas.length, 0) / areas.length,
+      centroids.reduce((s, c) => s + c[0], 0) / centroids.length,
+      centroids.reduce((s, c) => s + c[1], 0) / centroids.length,
     ]
     return { center, zoom: 17 }
   }, [areas])
 
+  // Build the map once.
   useEffect(() => {
-    if (!mapElRef.current) return
-    if (mapRef.current) return
+    if (!mapElRef.current || mapRef.current) return
 
-    const map = L.map(mapElRef.current).setView(centerZoom.center, centerZoom.zoom)
-
+    const map = L.map(mapElRef.current).setView(initialView.center, initialView.zoom)
     mapRef.current = map
 
-    // Base tiles
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    // Base layers: Streets, Satellite, and Hybrid (satellite + place labels).
+    const streets = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
-    }).addTo(map)
+    })
+    const satelliteTiles = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { attribution: 'Tiles &copy; Esri', maxZoom: 19 },
+    )
+    const placeLabels = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19 },
+    )
+    const satellite = L.layerGroup([satelliteTiles])
+    const hybrid = L.layerGroup([satelliteTiles, placeLabels])
 
-    const featureGroup = new L.FeatureGroup()
-    featureGroupRef.current = featureGroup
-    featureGroup.addTo(map)
+    streets.addTo(map) // default
+    L.control.layers(
+      { Streets: streets, Satellite: satellite, Hybrid: hybrid },
+      {},
+      { position: 'topright', collapsed: false },
+    ).addTo(map)
+    L.control.scale({ imperial: false }).addTo(map)
 
-    // Draw rectangle only
-    const drawnItems = new L.FeatureGroup()
-    map.addLayer(drawnItems)
+    // Google-Maps-style "blue dot" + accuracy circle when locating.
+    map.on('locationfound', (e) => {
+      const radius = e.accuracy ? e.accuracy / 2 : 20
+      if (locateDotRef.current) {
+        locateDotRef.current.setLatLng(e.latlng)
+      } else {
+        locateDotRef.current = L.circleMarker(e.latlng, {
+          radius: 6,
+          color: '#ffffff',
+          weight: 2,
+          fillColor: '#1a73e8',
+          fillOpacity: 1,
+        }).addTo(map)
+      }
+      if (locateCircleRef.current) {
+        locateCircleRef.current.setLatLng(e.latlng)
+        locateCircleRef.current.setRadius(radius)
+      } else {
+        locateCircleRef.current = L.circle(e.latlng, {
+          radius,
+          color: '#1a73e8',
+          weight: 1,
+          fillColor: '#1a73e8',
+          fillOpacity: 0.12,
+        }).addTo(map)
+      }
+    })
+    map.on('locationerror', () => {
+      setError('Could not get your location — pan the map manually instead.')
+    })
 
-    drawControlRef.current = new L.Control.Draw({
+    const areasLayer = new L.FeatureGroup().addTo(map)
+    areasLayerRef.current = areasLayer
+
+    const drawnItems = new L.FeatureGroup().addTo(map)
+    drawnItemsRef.current = drawnItems
+
+    const drawControl = new L.Control.Draw({
       draw: {
-        polygon: false,
         polyline: false,
         circle: false,
         circlemarker: false,
         marker: false,
-        rectangle: {
-          shapeOptions: {
-            color: '#3b82f6',
-            weight: 2,
-            fillOpacity: 0.12,
-          },
-        },
+        rectangle: { shapeOptions: { color: '#1f9d67', weight: 2, fillOpacity: 0.12 } },
+        polygon: { shapeOptions: { color: '#1f9d67', weight: 2, fillOpacity: 0.12 }, allowIntersection: false },
       },
-      edit: {
-        featureGroup,
-        edit: false,
-        remove: false,
-      },
+      edit: { featureGroup: drawnItems, edit: false, remove: false },
     })
-
-
-    map.addControl(drawControlRef.current)
+    map.addControl(drawControl)
 
     const onCreated = (e) => {
-      // Only one rectangle at a time.
-      drawnRectRef.current = e.layer
-
       drawnItems.clearLayers()
       drawnItems.addLayer(e.layer)
+      drawnLayerRef.current = e.layer
 
-      const bounds = e.layer.getBounds()
-      setSelectedBounds({
-        min_lat: bounds.getSouth(),
-        max_lat: bounds.getNorth(),
-        min_lon: bounds.getWest(),
-        max_lon: bounds.getEast(),
-      })
-
+      const ring = e.layer.getLatLngs()?.[0] || []
+      setSelectedPolygon(ring.map((p) => [p.lat, p.lng]))
       setAreaName('')
     }
-
     map.on(L.Draw.Event.CREATED, onCreated)
 
     return () => {
@@ -145,194 +186,157 @@ export function AdminLeafletAreasMap() {
       map.remove()
       mapRef.current = null
     }
-  }, [centerZoom.center, centerZoom.zoom])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  // Render existing rectangles
+  // Re-center when areas first load.
   useEffect(() => {
-    const map = mapRef.current
-    const fg = featureGroupRef.current
-    if (!map || !fg) return
+    if (mapRef.current && areas.length) {
+      mapRef.current.setView(initialView.center, initialView.zoom)
+    }
+  }, [areas.length, initialView])
 
-    fg.clearLayers()
+  // Draw existing areas.
+  useEffect(() => {
+    const layer = areasLayerRef.current
+    if (!layer) return
+    layer.clearLayers()
 
     areas.forEach((a) => {
-      const rect = L.rectangle(
-        [
-          [a.min_lat, a.min_lon],
-          [a.max_lat, a.max_lon],
-        ],
-        {
-          color: '#2563eb',
-          weight: 2,
-          fillOpacity: 0.12,
-        }
-      )
-
-      rect.bindTooltip(a.name || 'Unnamed', { direction: 'top', sticky: true })
-      fg.addLayer(rect)
+      const pts = areaToLatLngs(a)
+      if (pts.length < 3) return
+      const poly = L.polygon(pts, { color: '#2f5039', weight: 2, fillOpacity: 0.14 })
+      poly.bindTooltip(a.name || 'Unnamed', { direction: 'top', sticky: true })
+      layer.addLayer(poly)
     })
   }, [areas])
 
+  function clearDrawn() {
+    setSelectedPolygon(null)
+    setAreaName('')
+    if (drawnItemsRef.current) drawnItemsRef.current.clearLayers()
+    drawnLayerRef.current = null
+  }
+
+  function centerOnMe() {
+    const map = mapRef.current
+    if (!map) return
+    setError('')
+    // Fires 'locationfound' (blue dot + accuracy circle) or 'locationerror'.
+    map.locate({ setView: true, maxZoom: 18, enableHighAccuracy: true })
+  }
+
   async function handleSave() {
-    if (!selectedBounds) return
+    if (!selectedPolygon || selectedPolygon.length < 3) return
     if (!areaName.trim()) {
-      alert('Please enter a name for this attendance area.')
+      setError('Please enter a name for this attendance area.')
       return
     }
-
-    const payload = {
-      name: areaName.trim(),
-      min_lat: selectedBounds.min_lat,
-      max_lat: selectedBounds.max_lat,
-      min_lon: selectedBounds.min_lon,
-      max_lon: selectedBounds.max_lon,
-    }
-
+    setSaving(true)
+    setError('')
     try {
-      const res = await api.createAttendanceArea(payload)
+      const res = await api.createAttendanceArea({ name: areaName.trim(), polygon: selectedPolygon })
       if (!res?.ok) throw new Error(res?.error || 'Failed to save area')
-
-      // refresh
-      const res2 = await api.attendanceAreas()
-      setAreas(Array.isArray(res2?.areas) ? res2.areas : [])
-
-      // clear selection
-      setSelectedBounds(null)
-      setAreaName('')
-
-      // Remove drawn rectangle layer (so user can draw next)
-      const map = mapRef.current
-      if (map && drawnRectRef.current) {
-        const layer = drawnRectRef.current
-        try {
-          map.removeLayer(layer)
-        } catch {
-          // ignore
-        }
-      }
-      drawnRectRef.current = null
-      if (mapRef.current) {
-        // Force draw group reset by reloading would be safer, but keep it simple.
-      }
+      await reloadAreas()
+      clearDrawn()
     } catch (e) {
-      alert(e?.message || 'Failed to save area')
+      setError(e?.message || 'Failed to save area')
+    } finally {
+      setSaving(false)
     }
   }
 
   async function handleDelete(areaId) {
-    const ok = confirm('Delete this attendance area?')
-    if (!ok) return
-
+    if (!confirm('Delete this attendance area?')) return
+    setError('')
     try {
       const res = await api.deleteAttendanceArea(areaId)
       if (!res?.ok) throw new Error(res?.error || 'Failed to delete area')
-
-      const res2 = await api.attendanceAreas()
-      setAreas(Array.isArray(res2?.areas) ? res2.areas : [])
-
-      setSelectedBounds(null)
-      setAreaName('')
+      await reloadAreas()
     } catch (e) {
-      alert(e?.message || 'Failed to delete area')
+      setError(e?.message || 'Failed to delete area')
     }
   }
 
   return (
-    <div>
-      {error && <div className="statusMessage" style={{ color: 'crimson', marginBottom: 12 }}>{error}</div>}
+    <div className="areasManager">
+      {error && <div className="statusMessage status-danger">{error}</div>}
 
-      <div style={{ display: 'flex', gap: 14, alignItems: 'stretch' }}>
-        <div style={{ flex: 1, minWidth: 420 }}>
-          <div className="sectionLabel" style={{ marginBottom: 8 }}>Attendance Areas</div>
-          <div className="hint" style={{ marginBottom: 10 }}>
-            Use the rectangle tool (top-right of the map) to draw a box over a school building, name it, and save.
+      <div className="areasLayout">
+        <div className="areasMapCol">
+          <div className="mapToolbar">
+            <div className="hint">
+              Use the <strong>rectangle</strong> or <strong>polygon</strong> tool (top-left) to outline a
+              building, name it, and save. Switch <strong>Streets / Satellite / Hybrid</strong> from the
+              top-right of the map.
+            </div>
+            <button className="btn btnSecondary btnSmall" onClick={centerOnMe}>
+              📍 My location
+            </button>
           </div>
-          <div
-            ref={mapElRef}
-            style={{ width: '100%', height: 450, borderRadius: 10, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.15)' }}
-          />
+          <div ref={mapElRef} className="areasMap" />
         </div>
 
-        <div style={{ width: 360, maxWidth: '40vw' }}>
-          <div className="cardHeader" style={{ padding: 0 }}>
-            <div>
-              <div className="sectionLabel">Areas</div>
-              <div className="hint">Create multiple buildings/campuses.</div>
-            </div>
-          </div>
+        <aside className="areasSideCol">
+          <div className="sectionLabel">Configured areas</div>
+          <div className="hint">Check-in is allowed inside any of these.</div>
 
-          <div style={{ marginTop: 12, marginBottom: 10 }}>
+          <div className="areasList">
             {loading ? (
-              <div className="tablePlaceholder">Loading...</div>
+              <div className="tablePlaceholder">Loading…</div>
             ) : areas.length === 0 ? (
-              <div className="tablePlaceholder">No areas configured yet.</div>
+              <div className="tablePlaceholder">No areas yet — check-in is currently open to everyone.</div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {areas.map((a) => (
-                  <div key={a.id} style={{ border: '1px solid rgba(255,255,255,0.15)', borderRadius: 10, padding: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                      <div>
-                        <div style={{ fontWeight: 700 }}>{a.name}</div>
-                        <div style={{ opacity: 0.8, fontSize: 12 }}>
-                          [{a.min_lat.toFixed(4)}, {a.max_lat.toFixed(4)}] / [{a.min_lon.toFixed(4)}, {a.max_lon.toFixed(4)}]
-                        </div>
+              areas.map((a) => {
+                const c = areaCentroid(a)
+                return (
+                  <div key={a.id} className="areaRow">
+                    <div>
+                      <div className="areaRowName">{a.name}</div>
+                      <div className="areaRowMeta">
+                        {c ? `${c[0].toFixed(5)}, ${c[1].toFixed(5)}` : '—'} ·{' '}
+                        {areaToLatLngs(a).length} pts
                       </div>
-                      <button className="btn btn-secondary" onClick={() => handleDelete(a.id)} style={{ whiteSpace: 'nowrap' }}>
-                        Delete
-                      </button>
                     </div>
+                    <button className="btn btn-danger btnSmall" onClick={() => handleDelete(a.id)}>
+                      Delete
+                    </button>
                   </div>
-                ))}
-              </div>
+                )
+              })
             )}
           </div>
 
-          <div style={{ marginTop: 16, borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 14 }}>
+          <div className="newAreaBox">
             <div className="sectionLabel">New area</div>
-            <div className="hint">After drawing, enter a name and save.</div>
+            <div className="hint">After drawing, name it and save.</div>
 
-            <div style={{ marginTop: 10 }}>
-              <label className="field" style={{ margin: 0 }}>
-                <span className="fieldLabel">Name</span>
-                <input
-                  className="input"
-                  value={areaName}
-                  onChange={(e) => setAreaName(e.target.value)}
-                  placeholder="e.g. Primary Wing"
-                  disabled={!selectedBounds}
-                />
-              </label>
-            </div>
+            <label className="field newAreaField">
+              <span className="fieldLabel">Name</span>
+              <input
+                className="input"
+                value={areaName}
+                onChange={(e) => setAreaName(e.target.value)}
+                placeholder="e.g. Primary Wing"
+                disabled={!selectedPolygon}
+              />
+            </label>
 
-            <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
-              <button className="btn btnPrimary" disabled={!selectedBounds} onClick={handleSave}>
-                Save This Area
-              </button>
-              <button
-                className="btn btn-secondary"
-                disabled={!selectedBounds}
-                onClick={() => {
-                  setSelectedBounds(null)
-                  setAreaName('')
-                  try {
-                    if (mapRef.current && drawnRectRef.current) mapRef.current.removeLayer(drawnRectRef.current)
-                  } catch {}
-                  drawnRectRef.current = null
-                }}
-              >
+            {selectedPolygon && (
+              <div className="hint newAreaHint">Drawn boundary with {selectedPolygon.length} points.</div>
+            )}
+
+            <div className="buttonGroup newAreaActions">
+              <button className="btn btnSecondary" disabled={!selectedPolygon || saving} onClick={clearDrawn}>
                 Cancel
               </button>
+              <button className="btn btnPrimary" disabled={!selectedPolygon || saving} onClick={handleSave}>
+                {saving ? 'Saving…' : 'Save area'}
+              </button>
             </div>
-
-            {selectedBounds && (
-              <div className="hint" style={{ marginTop: 10 }}>
-                Drawn: [{selectedBounds.min_lat.toFixed(5)}, {selectedBounds.max_lat.toFixed(5)}] / [{selectedBounds.min_lon.toFixed(5)}, {selectedBounds.max_lon.toFixed(5)}]
-              </div>
-            )}
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   )
 }
-

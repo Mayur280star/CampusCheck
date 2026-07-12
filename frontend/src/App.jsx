@@ -5,7 +5,7 @@ import { MainLayout } from './layouts/MainLayout'
 import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { AdminRecordsPage } from './pages/AdminRecordsPage'
 import { AdminTeachersPage } from './pages/AdminTeachersPage'
-import { AttendancePage } from './pages/AttendancePage'
+import { AttendanceHistoryPage } from './pages/AttendanceHistoryPage'
 import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -15,11 +15,20 @@ import { ReportsPage } from './pages/ReportsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TeacherDashboardPage } from './pages/TeacherDashboardPage'
 
+function loadAuth() {
+  try {
+    return JSON.parse(localStorage.getItem('campus-check-auth') || 'null')
+  } catch {
+    return null
+  }
+}
+
 export default function App() {
-  const [role, setRole] = useState('teacher')
-  const [authed, setAuthed] = useState(false)
-  const [userId, setUserId] = useState('')
-  const [page, setPage] = useState('landing')
+  const savedAuth = loadAuth()
+  const [role, setRole] = useState(savedAuth?.role || 'teacher')
+  const [authed, setAuthed] = useState(!!savedAuth?.authed)
+  const [userId, setUserId] = useState(savedAuth?.userId || '')
+  const [page, setPage] = useState(savedAuth?.authed ? 'dashboard' : 'landing')
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem('campus-check-theme') || 'light'
@@ -36,6 +45,19 @@ export default function App() {
       // Theme persistence is optional when localStorage is unavailable.
     }
   }, [theme])
+
+  // Persist the session so a page refresh keeps the user logged in.
+  useEffect(() => {
+    try {
+      if (authed) {
+        localStorage.setItem('campus-check-auth', JSON.stringify({ authed: true, role, userId }))
+      } else {
+        localStorage.removeItem('campus-check-auth')
+      }
+    } catch {
+      // Session persistence is best-effort.
+    }
+  }, [authed, role, userId])
 
   function handleNavigate(nextPage) {
     setPage(nextPage)
@@ -105,17 +127,16 @@ export default function App() {
       return <AdminDashboardPage />
     }
 
-    if (page === 'attendance') return <AttendancePage />
-    if (page === 'reports') return <ReportsPage />
-    if (page === 'profile') return <ProfilePage />
-    if (page === 'settings') return <SettingsPage />
+    // Settings (geofence map + app config) is admin-only — teachers never reach it.
+    if (page === 'reports') return <AttendanceHistoryPage workerId={userId} />
+    if (page === 'profile') return <ProfilePage workerId={userId} />
     return <TeacherDashboardPage workerId={userId} />
   }
 
   if (!authed) return renderPublicPage()
 
   return (
-    <DashboardLayout role={role} activePage={page} onNavigate={setPage} onLogout={handleLogout} theme={theme} onThemeToggle={toggleTheme}>
+    <DashboardLayout role={role} userId={userId} activePage={page} onNavigate={setPage} onLogout={handleLogout} theme={theme} onThemeToggle={toggleTheme}>
       {renderDashboardPage()}
     </DashboardLayout>
   )
