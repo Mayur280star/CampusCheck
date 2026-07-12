@@ -11,6 +11,7 @@ import './styles/Home.css'
 import './styles/Auth.css'
 import './styles/Dashboard.css'
 import './styles/Attendance.css'
+import './styles/Location.css'
 import './styles/Animations.css'
 import './styles/Responsive.css'
 

@@ -28,6 +28,28 @@ from src.ui.theme import render_stat_tiles
 _FALLBACK_MAP_CENTER = [20.5937, 78.9629]  # roughly the center of India
 
 
+def _area_latlngs(area):
+    """Return an area's boundary as a list of [lat, lon] points (polygon or box)."""
+    polygon = area.get("polygon")
+    if polygon:
+        return [[p[0], p[1]] for p in polygon if p and len(p) >= 2]
+    if area.get("min_lat") is not None:
+        return [
+            [area["min_lat"], area["min_lon"]],
+            [area["min_lat"], area["max_lon"]],
+            [area["max_lat"], area["max_lon"]],
+            [area["max_lat"], area["min_lon"]],
+        ]
+    return []
+
+
+def _area_centroid(area):
+    pts = _area_latlngs(area)
+    if not pts:
+        return None
+    return [sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)]
+
+
 # =========================
 # 🏠 OVERVIEW PAGE
 # =========================
@@ -259,10 +281,11 @@ def _render_attendance_areas_map():
     )
 
     if areas:
+        centroids = [c for c in (_area_centroid(a) for a in areas) if c]
         center = [
-            sum((a["min_lat"] + a["max_lat"]) / 2 for a in areas) / len(areas),
-            sum((a["min_lon"] + a["max_lon"]) / 2 for a in areas) / len(areas)
-        ]
+            sum(c[0] for c in centroids) / len(centroids),
+            sum(c[1] for c in centroids) / len(centroids),
+        ] if centroids else _FALLBACK_MAP_CENTER
         zoom = 17
     else:
         if "admin_map_center" not in st.session_state:
@@ -311,7 +334,7 @@ def _render_attendance_areas_map():
     Draw(
         draw_options={
             "polyline": False,
-            "polygon": False,
+            "polygon": True,
             "circle": False,
             "marker": False,
             "circlemarker": False,
@@ -321,13 +344,15 @@ def _render_attendance_areas_map():
     ).add_to(m)
 
     for area in areas:
-        folium.Rectangle(
-            bounds=[[area["min_lat"], area["min_lon"]], [area["max_lat"], area["max_lon"]]],
-            color="blue",
-            fill=True,
-            fill_opacity=0.1,
-            tooltip=area["name"]
-        ).add_to(m)
+        pts = _area_latlngs(area)
+        if len(pts) >= 3:
+            folium.Polygon(
+                locations=pts,
+                color="blue",
+                fill=True,
+                fill_opacity=0.1,
+                tooltip=area["name"]
+            ).add_to(m)
 
     map_data = st_folium(
         m,
@@ -341,39 +366,36 @@ def _render_attendance_areas_map():
     coords = (drawing or {}).get("geometry", {}).get("coordinates")
 
     if coords:
+        # GeoJSON rings are [lon, lat]; store the geofence as [lat, lon] points.
         ring = coords[0]
-        lons = [pt[0] for pt in ring]
-        lats = [pt[1] for pt in ring]
-        new_min_lat, new_max_lat = min(lats), max(lats)
-        new_min_lon, new_max_lon = min(lons), max(lons)
+        polygon = [[pt[1], pt[0]] for pt in ring]
 
-        st.info(
-            f"New area drawn — lat [{new_min_lat:.6f}, {new_max_lat:.6f}], "
-            f"lon [{new_min_lon:.6f}, {new_max_lon:.6f}]"
-        )
+        st.info(f"New area drawn — {len(polygon)} boundary points.")
 
         area_name = st.text_input("Name this area (e.g. 'Primary Wing')", key="new_area_name")
 
         if st.button("💾 Save This Area", use_container_width=True):
             if not area_name.strip():
                 st.warning("Please name this area before saving.")
+            elif len(polygon) < 3:
+                st.warning("Draw an area with at least 3 points.")
             else:
-                create_attendance_area(area_name.strip(), new_min_lat, new_max_lat, new_min_lon, new_max_lon)
+                create_attendance_area(area_name.strip(), polygon)
                 st.success(f"'{area_name.strip()}' saved. Geofencing now includes this area.")
                 st.rerun()
     else:
-        st.caption("No new area drawn yet — use the rectangle tool on the map above.")
+        st.caption("No new area drawn yet — use the rectangle or polygon tool on the map above.")
 
     if areas:
         st.divider()
         st.caption("Existing areas:")
 
         for area in areas:
+            centroid = _area_centroid(area)
+            centroid_txt = f"{centroid[0]:.5f}, {centroid[1]:.5f}" if centroid else "—"
+
             col1, col2 = st.columns([4, 1])
-            col1.write(
-                f"**{area['name']}** — lat [{area['min_lat']:.6f}, {area['max_lat']:.6f}], "
-                f"lon [{area['min_lon']:.6f}, {area['max_lon']:.6f}]"
-            )
+            col1.write(f"**{area['name']}** — center {centroid_txt} ({len(_area_latlngs(area))} pts)")
             if col2.button("🗑️ Delete", key=f"delete_area_{area['id']}", use_container_width=True):
                 delete_attendance_area(area["id"])
                 st.rerun()

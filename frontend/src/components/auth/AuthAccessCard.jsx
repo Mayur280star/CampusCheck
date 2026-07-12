@@ -27,7 +27,7 @@ export function AuthAccessCard({ mode, role, onModeChange, onRoleChange, onAuthe
 
       <div className="authFormSlot">
         {role === 'admin' ? (
-          isLogin ? <AdminLogin onAuthed={onAuthed} /> : <AdminRegister onAuthed={onAuthed} />
+          isLogin ? <AdminLogin onAuthed={onAuthed} /> : <AdminRegister onModeChange={onModeChange} />
         ) : isLogin ? (
           <TeacherLogin onAuthed={onAuthed} />
         ) : (

@@ -35,3 +35,4 @@
 .statusMessage { margin: 13px 0; padding: 12px 14px; border-radius: 14px; font-size: 14px; font-weight: 800; }
 .status-danger { color: var(--danger); background: rgba(184, 74, 63, 0.08); border: 1px solid rgba(184, 74, 63, 0.18); }
 .status-success { color: var(--success); background: rgba(22, 138, 85, 0.08); border: 1px solid rgba(22, 138, 85, 0.18); }
+.status-warning { color: var(--warning); background: rgba(185, 129, 47, 0.09); border: 1px solid rgba(185, 129, 47, 0.20); }

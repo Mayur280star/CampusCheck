@@ -20,10 +20,7 @@ router = APIRouter()
 
 class CreateAreaIn(BaseModel):
     name: str
-    min_lat: float
-    max_lat: float
-    min_lon: float
-    max_lon: float
+    polygon: list[list[float]]  # [[lat, lon], ...] boundary vertices
 
 
 @router.get("/overview")
@@ -89,18 +86,20 @@ def attendance_areas():
 
 @router.post("/areas")
 def create_area(payload: CreateAreaIn):
-    rows = create_attendance_area(
-        payload.name,
-        payload.min_lat,
-        payload.max_lat,
-        payload.min_lon,
-        payload.max_lon,
-    )
+    name = (payload.name or "").strip()
+    if not name:
+        return {"ok": False, "error": "Area name is required"}
+
+    # A polygon needs at least 3 distinct vertices to enclose any space.
+    if not payload.polygon or len(payload.polygon) < 3:
+        return {"ok": False, "error": "Draw an area with at least 3 points"}
+
+    rows = create_attendance_area(name, payload.polygon)
     return {"ok": True, "areas": rows}
 
 
 @router.delete("/areas/{area_id}")
-def delete_area(area_id: int):
+def delete_area(area_id: str):
     delete_attendance_area(area_id)
     return {"ok": True}
 

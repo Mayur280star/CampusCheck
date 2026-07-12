@@ -1,87 +1,100 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { api } from '../apiClient'
 
+function ymd(date) {
+  return date.toISOString().slice(0, 10)
+}
+
+function defaultStart() {
+  const d = new Date()
+  d.setDate(d.getDate() - 30)
+  return ymd(d)
+}
+
+function hrs(v) {
+  return Number(v || 0).toFixed(2)
+}
+
 export function AdminTeachersPage() {
-  const [teachers, setTeachers] = useState([])
+  const [startDate, setStartDate] = useState(defaultStart)
+  const [endDate, setEndDate] = useState(() => ymd(new Date()))
+  const [summary, setSummary] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
     let cancelled = false
-
-    async function loadTeachers() {
+    async function load() {
       setLoading(true)
       setError('')
       try {
-        const res = await api.teachers()
+        // /attendance/records returns every teacher with their hours over the range.
+        const res = await api.attendanceRecords(startDate, endDate)
         if (cancelled) return
-        if (!res?.ok) throw new Error(res?.error || 'Failed to load teachers')
-        setTeachers(Array.isArray(res?.teachers) ? res.teachers : [])
+        setSummary(Array.isArray(res?.summary) ? res.summary : [])
       } catch (e) {
         if (cancelled) return
         setError(e?.message || 'Failed to load teachers')
-        setTeachers([])
+        setSummary([])
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
-
-    loadTeachers()
+    load()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [startDate, endDate])
 
-  const rows = useMemo(() => {
-    return teachers.map((t) => ({
-      id: t.worker_id || t.id,
-      name: t.name,
-      hourlyRate: t.hourly_rate,
-    }))
-  }, [teachers])
+  const rows = useMemo(
+    () => summary.map((s) => ({ id: s.worker_id, name: s.name, total: s.total_hours, overtime: s.overtime_hours })),
+    [summary],
+  )
 
   return (
     <section className="card">
       <div className="cardHeader">
         <div>
           <div className="sectionLabel">Teachers</div>
-          <div className="hint">All teachers fetched from database and shown here.</div>
+          <div className="hint">Hours worked per teacher over the selected range.</div>
         </div>
-        <button className="btn btn-primary" onClick={() => alert('Add Teacher (placeholder)')}>
-          Add Teacher
-        </button>
       </div>
 
-      {error && <div className="statusMessage" style={{ color: 'crimson', marginBottom: 12 }}>{error}</div>}
+      <div className="recordsToolbar">
+        <div className="dateRange">
+          <label className="field">
+            <span className="fieldLabel">Start</span>
+            <input className="input" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          </label>
+          <label className="field">
+            <span className="fieldLabel">End</span>
+            <input className="input" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          </label>
+        </div>
+      </div>
+
+      {error && <div className="statusMessage status-danger">{error}</div>}
 
       {loading ? (
-        <div className="tablePlaceholder">Loading teachers...</div>
+        <div className="tablePlaceholder">Loading teachers…</div>
       ) : rows.length === 0 ? (
         <div className="tablePlaceholder">No teachers found.</div>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <div className="tableCard">
+          <table>
             <thead>
               <tr>
-                <th style={{ textAlign: 'left', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.15)' }}>
-                  Name
-                </th>
-                <th style={{ textAlign: 'left', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.15)' }}>
-                  Teacher ID
-                </th>
-                <th style={{ textAlign: 'left', padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.15)' }}>
-                  Hourly Rate
-                </th>
+                <th>Name</th>
+                <th>Total Hours</th>
+                <th>Overtime</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id || r.name}>
-                  <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>{r.name}</td>
-                  <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>{r.id}</td>
-                  <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-                    {r.hourlyRate ?? 0}
-                  </td>
+                  <td>{r.name}</td>
+                  <td>{hrs(r.total)}</td>
+                  <td>{hrs(r.overtime)}</td>
                 </tr>
               ))}
             </tbody>
@@ -91,4 +104,3 @@ export function AdminTeachersPage() {
     </section>
   )
 }
-
