@@ -20,7 +20,8 @@
 }
 .heroCopy h1 { margin: 12px 0 0; font-size: clamp(42px, 6vw, 74px); line-height: 1; letter-spacing: 0; max-width: 760px; }
 .heroCopy p { max-width: 650px; color: var(--muted); font-size: 18px; line-height: 1.7; }
-.heroActions { margin-top: 26px; }
+.heroActions { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; }
+.ctaActions { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .dashboardPreview {
   padding: 18px;
   border-radius: 26px;

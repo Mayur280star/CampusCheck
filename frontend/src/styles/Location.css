@@ -160,30 +160,340 @@
 .areasManager { display: grid; gap: 12px; }
 .areasLayout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; }
 .areasMapCol { display: grid; gap: 10px; min-width: 0; }
-.mapToolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.mapToolbar .hint { margin-top: 0; flex: 1; min-width: 220px; }
+.mapToolbar { display: flex; align-items: center; gap: 12px; }
+
+/* Place search — Google-style live autocomplete (OSM Nominatim) */
+.mapSearch { position: relative; display: flex; align-items: center; width: 100%; }
+.mapSearchIcon {
+  position: absolute;
+  left: 15px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  font-size: 13px;
+  opacity: 0.75;
+  pointer-events: none;
+}
+.mapSpinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: mapSpin 0.7s linear infinite;
+}
+@keyframes mapSpin { to { transform: rotate(360deg); } }
+.mapSearchInput {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  padding: 0 40px 0 42px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  box-shadow: var(--shadow-soft);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.mapSearchInput::placeholder { color: var(--muted); }
+.mapSearchInput:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(31, 157, 103, 0.16); }
+.mapSearchClear {
+  position: absolute;
+  right: 10px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.mapSearchClear:hover { background: var(--surface-2); color: var(--text); }
+
+.mapSearchResults {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 500;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  display: grid;
+  gap: 1px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.mapSearchOption {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+.mapSearchOption.isActive,
+.mapSearchOption:hover { background: var(--surface-2); }
+.mapSearchPin { flex: 0 0 auto; font-size: 14px; opacity: 0.8; }
+.mapSearchOptionText { min-width: 0; display: grid; gap: 1px; }
+.mapSearchPrimary {
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mapSearchSecondary {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mapCaption { margin-top: 0; }
 .areasMap {
   width: 100%;
-  height: 460px;
-  border-radius: 16px;
+  height: 480px;
+  border-radius: var(--radius);
   overflow: hidden;
   border: 1px solid var(--line);
+  box-shadow: var(--shadow-soft);
   z-index: 0;
+  background: var(--surface-2);
 }
+
+/* ---- Leaflet control theming (scoped to our map) ---- */
+.areasMap .leaflet-control-layers,
+.areasMap .leaflet-bar {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+  background: var(--surface);
+}
+/* Base-layer switcher → clean segmented pills */
+.areasMap .leaflet-control-layers-expanded {
+  padding: 6px;
+  color: var(--text);
+  font: 700 13px/1 inherit;
+}
+.areasMap .leaflet-control-layers-list { display: grid; gap: 3px; }
+.areasMap .leaflet-control-layers-base label {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.areasMap .leaflet-control-layers-base label:hover { background: var(--surface-2); color: var(--text); }
+.areasMap .leaflet-control-layers-base label:has(input:checked) {
+  background: var(--primary);
+  color: #fff;
+}
+.areasMap .leaflet-control-layers-selector { display: none; }
+.areasMap .leaflet-control-layers-toggle {
+  width: 40px;
+  height: 40px;
+  background-size: 22px 22px;
+}
+
+/* Zoom / draw / cluster buttons — theme colours only. We deliberately do NOT
+   resize the buttons: leaflet-draw's sprite icons are pinned to the native
+   26px (touch: 30px) button box, so resizing would knock the icons off-centre. */
+.areasMap .leaflet-bar a {
+  color: var(--text);
+  /* background-COLOR only — the shorthand would wipe leaflet-draw's icon sprite
+     (a background-image on the same buttons) and blank out the draw tools. */
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--line);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.areasMap .leaflet-bar a:last-child { border-bottom: none; }
+.areasMap .leaflet-bar a:hover { background-color: var(--surface-2); color: var(--primary); }
+.areasMap .leaflet-bar a.leaflet-disabled { background-color: var(--surface-2); color: var(--muted); opacity: 0.6; }
+
+/* Draw-tool buttons keep a light background in BOTH themes so their dark sprite
+   icons (polygon / rectangle) are always visible. */
+.areasMap .leaflet-draw-toolbar a { background-color: #ffffff; }
+.areasMap .leaflet-draw-toolbar a:hover { background-color: #efeadf; }
+
+/* Zoom +/- glyphs a touch larger for balance */
+.areasMap .leaflet-control-zoom a { font-size: 19px; font-weight: 700; }
+
+/* In-map action cluster (locate / fit-all / fullscreen) — emoji glyphs */
+.areasMap .mapCluster a {
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+}
+
+/* Live cursor-coordinate readout (bottom-left) */
+.areasMap .mapCoords {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(var(--surface-rgb), 0.9);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-soft);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+
+/* Draw toolbar container: match the app rounding/shadow */
+.areasMap .leaflet-draw-toolbar { margin-top: 10px; }
+/* The "Finish / delete last point / cancel" action menu while drawing */
+.areasMap .leaflet-draw-actions {
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--shadow-soft);
+  margin-left: 4px;
+}
+.areasMap .leaflet-draw-actions a {
+  background: var(--surface);
+  color: var(--text);
+  border: none;
+  border-right: 1px solid var(--line);
+  padding: 0 12px;
+  font-weight: 700;
+}
+.areasMap .leaflet-draw-actions a:hover { background: var(--primary); color: #fff; }
+.areasMap .leaflet-draw-actions li:last-child a { border-right: none; }
+
+/* The dashed hint tooltip that follows the cursor while drawing */
+.areasMap .leaflet-draw-tooltip {
+  background: var(--text);
+  color: var(--surface);
+  border: none;
+  border-radius: 8px;
+  box-shadow: var(--shadow-soft);
+  font-weight: 600;
+}
+.areasMap .leaflet-draw-tooltip::before { border-right-color: var(--text); }
+
+/* Fullscreen: fill the screen, drop the rounded corners */
+.areasMap:fullscreen { height: 100%; width: 100%; border-radius: 0; border: none; }
+
+/* Area name tooltips */
+.areasMap .leaflet-tooltip {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--surface);
+  font-weight: 800;
+  font-size: 12px;
+  box-shadow: var(--shadow-soft);
+}
+.areasMap .leaflet-tooltip-top::before { border-top-color: var(--text); }
+.areasMap .leaflet-tooltip-bottom::before { border-bottom-color: var(--text); }
+
+/* Attribution: quieter */
+.areasMap .leaflet-control-attribution {
+  background: rgba(var(--surface-rgb), 0.82);
+  color: var(--muted);
+  border-radius: 8px 0 0 0;
+  padding: 2px 8px;
+  font-size: 10px;
+}
+.areasMap .leaflet-control-attribution a { color: var(--primary); }
+
+/* ---- Configured-areas list ---- */
 .areasSideCol { display: grid; gap: 6px; align-content: start; }
+.areasSideHead { display: flex; align-items: center; gap: 8px; }
+.areasCount {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 800;
+}
 .areasList { display: grid; gap: 10px; margin: 8px 0 4px; }
 .areaRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px;
+  gap: 12px;
+  padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid var(--line);
   background: var(--surface-2);
 }
-.areaRowName { font-weight: 800; }
+.areaSwatch {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  background: #ff2d55;
+  box-shadow: 0 0 0 3px rgba(255, 45, 85, 0.18);
+}
+.areaRowText { flex: 1; min-width: 0; }
+.areaRowClickable { cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease; }
+.areaRowClickable:hover,
+.areaRowClickable:focus-visible {
+  border-color: var(--primary);
+  background: var(--surface-3);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-soft);
+  outline: none;
+}
+.areaRowName {
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .areaRowMeta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.areaDeleteBtn {
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.areaRow:hover .areaDeleteBtn,
+.areaRow:focus-within .areaDeleteBtn { opacity: 1; }
+.areaDeleteBtn:hover {
+  color: var(--danger);
+  background: rgba(184, 74, 63, 0.10);
+  border-color: rgba(184, 74, 63, 0.28);
+}
+@media (hover: none) {
+  .areaDeleteBtn { opacity: 1; } /* touch devices have no hover — always show */
+}
 .newAreaBox {
   margin-top: 8px;
   padding-top: 14px;
@@ -194,6 +504,20 @@
 .newAreaField { margin: 4px 0 0; }
 .newAreaHint { margin-top: 2px; }
 .newAreaActions { justify-content: flex-start; margin-top: 6px; }
+.newAreaStats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.newAreaStat {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 
 /* Late cutoff */
 .cutoffRow { display: flex; align-items: flex-end; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
@@ -201,6 +525,7 @@
 
 @media (max-width: 860px) {
   .areasLayout { grid-template-columns: 1fr; }
+  .areasMap { height: 380px; }
 }
 
 /* ============================================================
@@ -238,3 +563,54 @@
 
 .verifyPanel { display: grid; gap: 12px; margin-top: 8px; }
 .verifyHint { margin-top: 0; }
+
+/* ---- Real-time guided liveness overlay ---- */
+.cameraMirror { transform: scaleX(-1); } /* selfie preview reads naturally */
+.scanOverlayCenter { justify-content: center; }
+
+.scanSteps {
+  margin: 0 0 auto;
+  padding: 8px 10px;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  align-self: stretch;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(3px);
+}
+.scanStep {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  transition: color 0.2s ease;
+}
+.scanStep.isActive { color: #fff; }
+.scanStep.isDone { color: rgba(255, 255, 255, 0.9); }
+.scanStepDot {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+}
+.scanStep.isActive .scanStepDot { background: var(--accent); }
+.scanStep.isDone .scanStepDot { background: #1f9d67; }
+
+.scanCounter {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}

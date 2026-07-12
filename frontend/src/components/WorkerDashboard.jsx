@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -36,6 +36,10 @@ function pointInPolygon(lat, lon, polygon) {
 
 // Reject fixes less precise than this (metres) — mirrors the server threshold.
 const MAX_ACCURACY_M = 100
+// Stop refining early once the fix is at least this precise (metres).
+const GOOD_ACCURACY_M = 25
+// Keep refining the GPS fix up to this long, then keep the best one obtained.
+const MAX_WATCH_MS = 20000
 
 function isWithinArea(lat, lon, area) {
   if (!area) return false
@@ -60,6 +64,9 @@ export function WorkerDashboard({ workerId }) {
   const [geoState, setGeoState] = useState('idle') // idle | locating | granted | denied | unsupported
   const [coords, setCoords] = useState(null) // { lat, lon, accuracy }
   const [geoError, setGeoError] = useState('')
+  const watchIdRef = useRef(null)
+  const watchTimerRef = useRef(null)
+  const bestAccRef = useRef(Infinity) // most precise accuracy (m) seen this attempt
 
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState(null) // { type, text }
@@ -110,31 +117,73 @@ export function WorkerDashboard({ workerId }) {
     }
   }, [workerId])
 
+  const stopWatching = useCallback(() => {
+    if (watchIdRef.current != null && navigator?.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current)
+    }
+    watchIdRef.current = null
+    if (watchTimerRef.current) {
+      clearTimeout(watchTimerRef.current)
+      watchTimerRef.current = null
+    }
+  }, [])
+
   const requestLocation = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoState('unsupported')
       return
     }
 
+    stopWatching()
+    bestAccRef.current = Infinity
     setGeoState('locating')
     setGeoError('')
 
-    navigator.geolocation.getCurrentPosition(
+    // Use watchPosition, not a one-shot getCurrentPosition: the first fix a
+    // device returns is usually a coarse WiFi/cell estimate (hundreds of metres)
+    // that then refines to a precise GPS fix over a few seconds. We keep the most
+    // precise fix seen, update the UI live as it tightens, and stop early once
+    // it's good enough — giving the true device location instead of the first,
+    // rough guess.
+    watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        setCoords({
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        })
-        setGeoState('granted')
+        const acc = pos.coords.accuracy ?? Infinity
+        if (acc <= bestAccRef.current) {
+          bestAccRef.current = acc
+          setCoords({
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          })
+          setGeoState('granted')
+        }
+        if (acc <= GOOD_ACCURACY_M) stopWatching() // precise enough — done
       },
       (err) => {
-        setGeoState('denied')
-        setGeoError(err?.message || 'Location unavailable')
+        // Once we already have a usable fix, ignore transient watch errors.
+        if (bestAccRef.current === Infinity) {
+          stopWatching()
+          setGeoState('denied')
+          setGeoError(err?.message || 'Location unavailable')
+        }
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     )
-  }, [])
+
+    // Budget cap: stop refining after a while and keep the best fix obtained.
+    watchTimerRef.current = setTimeout(() => {
+      stopWatching()
+      if (bestAccRef.current === Infinity) {
+        setGeoState((s) => (s === 'locating' ? 'denied' : s))
+        setGeoError(
+          (e) => e || 'Could not get a precise location in time. Move near a window or go outside, then retry.',
+        )
+      }
+    }, MAX_WATCH_MS)
+  }, [stopWatching])
+
+  // Cancel any active geolocation watch when the dashboard unmounts.
+  useEffect(() => stopWatching, [stopWatching])
 
   // Kick off location capture automatically once we know a geofence applies.
   useEffect(() => {
