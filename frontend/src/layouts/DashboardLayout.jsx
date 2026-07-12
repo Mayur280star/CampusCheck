@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react'
 import {
   BarChart3,
   Bell,
+  CalendarCheck,
   ChevronLeft,
   ClipboardList,
   Home,
   LogOut,
   Menu,
+  MessageSquare,
   Moon,
   Settings,
   Sun,
@@ -19,12 +21,14 @@ import { api } from '../apiClient'
 
 const teacherItems = [
   { key: 'dashboard', label: 'Mark Attendance', icon: Home },
+  { key: 'messages', label: 'Messages', icon: MessageSquare },
   { key: 'reports', label: 'Attendance History', icon: ClipboardList },
   { key: 'profile', label: 'Profile', icon: User },
 ]
 
 const adminItems = [
   { key: 'dashboard', label: 'Dashboard', icon: Home },
+  { key: 'today', label: "Today's Attendance", icon: CalendarCheck },
   { key: 'teachers', label: 'Teachers', icon: Users },
   { key: 'records', label: 'Attendance Records', icon: ClipboardList },
   { key: 'reports', label: 'Reports', icon: BarChart3 },
@@ -111,6 +115,7 @@ export function DashboardLayout({ children, role, userId, activePage, onNavigate
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userName, setUserName] = useState(role === 'admin' ? 'Admin' : 'Teacher')
   const [notes, setNotes] = useState([])
+  const [msgUnread, setMsgUnread] = useState(0)
   const items = role === 'admin' ? adminItems : teacherItems
 
   useEffect(() => {
@@ -151,6 +156,13 @@ export function DashboardLayout({ children, role, userId, activePage, onNavigate
             n.push({ id: 'done', tone: 'info', title: `You've logged ${status.hours_today} h today` })
           } else {
             n.push({ id: 'todo', tone: 'warning', title: "You haven't checked in yet today" })
+          }
+
+          const unread = await api.workerUnreadCount(userId).catch(() => null)
+          const count = unread?.unread || 0
+          setMsgUnread(count)
+          if (count > 0) {
+            n.unshift({ id: 'msg', tone: 'warning', title: `Your admin messaged you — ${count} unread` })
           }
           setNotes(n)
         } catch {
@@ -197,6 +209,7 @@ export function DashboardLayout({ children, role, userId, activePage, onNavigate
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
+                {item.key === 'messages' && msgUnread > 0 && <span className="navItemBadge">{msgUnread}</span>}
               </button>
             )
           })}

@@ -1,0 +1,149 @@
+/* ============================================================
+   Admin "Today's Attendance" roster + admin⇄teacher messaging
+   ============================================================ */
+.rosterGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 900px) {
+  .rosterGrid { grid-template-columns: 1fr; }
+}
+
+.rosterList { display: grid; gap: 8px; margin-top: 6px; }
+.rosterRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.rosterAvatar {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(31, 157, 103, 0.16);
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 14px;
+}
+.rosterAvatarMuted { background: var(--surface-3); color: var(--muted); }
+.rosterInfo { flex: 1; min-width: 0; }
+.rosterName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rosterMeta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.rosterMeta svg { vertical-align: -1px; }
+
+.rosterBadge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.badgeIn { background: rgba(31, 157, 103, 0.16); color: var(--accent); }
+.badgeReply { background: rgba(185, 129, 47, 0.18); color: var(--warning); }
+
+/* Sidebar unread badge (teacher Messages) */
+.navItemBadge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* ---- Message thread (shared) ---- */
+.msgThread {
+  display: grid;
+  gap: 10px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 6px 2px;
+}
+.msgBubble {
+  max-width: 78%;
+  padding: 9px 13px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+.msgBody { font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.msgMeta { margin-top: 4px; font-size: 11px; color: var(--muted); font-weight: 600; }
+.msgTheirs { justify-self: start; background: var(--surface-2); border-bottom-left-radius: 5px; }
+.msgMine {
+  justify-self: end;
+  background: rgba(31, 157, 103, 0.12);
+  border-color: rgba(31, 157, 103, 0.28);
+  border-bottom-right-radius: 5px;
+}
+
+.msgComposer { display: flex; gap: 8px; margin-top: 12px; }
+.msgComposer .input { flex: 1; }
+
+.msgQuick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chipButton {
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.chipButton:hover:not(:disabled) { background: var(--surface-3); border-color: var(--primary); }
+.chipButton:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ---- Messaging modal (admin) ---- */
+.msgModalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  animation: fadeIn 160ms ease both;
+}
+.msgModal {
+  width: min(560px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  animation: slideUp 200ms ease both;
+}
+.msgModalHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }

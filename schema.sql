@@ -44,3 +44,16 @@ create table login_attempts (
     failed_count int default 0,
     locked_until timestamptz
 );
+
+-- In-app messages between admin/principal and a teacher (one thread per teacher).
+-- The admin asks absent teachers why they're out; teachers reply with a reason.
+create table messages (
+    id bigint generated always as identity primary key,
+    worker_id uuid references workers(worker_id) on delete cascade,
+    sender text not null check (sender in ('admin', 'teacher')),
+    body text not null,
+    created_at timestamptz not null default now(),
+    read_by_recipient boolean not null default false
+);
+
+create index if not exists messages_worker_idx on messages (worker_id, created_at);

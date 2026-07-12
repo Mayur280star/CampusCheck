@@ -24,6 +24,10 @@ from src.database.db import (
     calculate_worker_salary,
     get_worker_profile,
     update_worker_profile,
+    create_message,
+    get_messages,
+    mark_messages_read,
+    count_unread_for_teacher,
 )
 from src.geo import is_within_area
 from src.ml.face_pipeline import predict_worker_by_face, analyze_actions
@@ -60,6 +64,40 @@ def _make_challenge():
     ts = int(time.time())
     body = f"{action}:{param}:{ts}"
     return action, param, f"{body}.{_sign(body)}"
+
+
+# Randomized MULTI-step sequence for the real-time client-side liveness flow.
+# The server picks the actions + order + blink count per attempt and signs them,
+# so a pre-recorded clip is unlikely to match what's demanded this time.
+_SEQ_POOL = ["blink", "turn", "mouth", "smile"]
+
+
+def _make_sequence():
+    actions = random.sample(_SEQ_POOL, random.choice([2, 3]))
+    steps = []
+    for a in actions:
+        if a == "blink":
+            steps.append({"action": "blink", "times": random.choice([2, 3])})
+        else:
+            steps.append({"action": a})
+    ts = int(time.time())
+    body = ";".join(f"{s['action']}:{s.get('times', 0)}" for s in steps) + f"|{ts}"
+    return steps, f"{body}.{_sign(body)}"
+
+
+def _valid_liveness_token(token):
+    """True if `token` is a fresh, correctly-signed sequence token (or absent)."""
+    if not token:
+        return True
+    try:
+        body, sig = token.rsplit(".", 1)
+        _, ts_s = body.rsplit("|", 1)
+        ts = int(ts_s)
+    except Exception:
+        return False
+    if not hmac.compare_digest(_sign(body), sig):
+        return False
+    return abs(time.time() - ts) <= _CHALLENGE_TTL_S
 
 
 def _parse_challenge(token):
@@ -104,6 +142,8 @@ class WorkerLoginByIdIn(BaseModel):
 
 class WorkerLoginByFaceIn(BaseModel):
     image_base64: str  # data URL or raw base64
+    worker_id: str | None = None  # if set, the matched face MUST be this teacher
+    token: str | None = None      # signed liveness-sequence token (freshness gate)
 
 
 class WorkerCheckInIn(BaseModel):
@@ -142,6 +182,11 @@ def worker_login_by_id(payload: WorkerLoginByIdIn):
 
 @router.post("/login-by-face")
 def worker_login_by_face(payload: WorkerLoginByFaceIn):
+    # Bind check-in re-verification to a fresh, server-issued challenge. Login
+    # (no token) is unaffected.
+    if not _valid_liveness_token(payload.token):
+        return {"ok": False, "error": "Liveness challenge expired — please restart the scan."}
+
     b64 = _strip_data_url_prefix(payload.image_base64)
 
     try:
@@ -166,6 +211,12 @@ def worker_login_by_face(payload: WorkerLoginByFaceIn):
 
     # Choose first matched worker_id (nearest-neighbor model may return multiple matches)
     matched_worker_id = next(iter(detected_worker_map.keys()))
+
+    # When re-verifying a signed-in teacher (check-in), the matched face must be
+    # that same teacher — not just any registered worker.
+    if payload.worker_id and matched_worker_id != payload.worker_id:
+        return {"ok": False, "error": "Face doesn't match the signed-in teacher.", "faces_detected": n_faces}
+
     worker = get_worker_by_id(matched_worker_id)
     if not worker:
         return {"ok": False, "error": "Matched user missing in database"}
@@ -183,6 +234,15 @@ _LIVENESS_MSG = {
     "multiple_faces": "More than one face detected — make sure only you are in frame.",
     "face_not_visible": "Keep your face clearly in view of the camera and try again.",
 }
+
+
+@router.get("/liveness-sequence")
+def liveness_sequence():
+    """Server-chosen, signed, randomized action sequence for the live face check.
+    The client guides the user through these in real time, then submits one clear
+    frame + this token to /login-by-face."""
+    steps, token = _make_sequence()
+    return {"ok": True, "steps": steps, "token": token}
 
 
 @router.get("/liveness-challenge")
@@ -334,6 +394,39 @@ def write_worker_profile(payload: WorkerProfileIn):
 @router.get("/attendance-areas")
 def worker_attendance_areas():
     return {"ok": True, "areas": get_attendance_areas()}
+
+
+# =========================
+# 💬 MESSAGES (teacher side of the admin ⇄ teacher thread)
+# =========================
+class WorkerMessageIn(BaseModel):
+    worker_id: str
+    body: str
+
+
+@router.get("/messages")
+def worker_messages(worker_id: str):
+    """The teacher's own thread. Opening it marks admin messages as read."""
+    if not get_worker_by_id(worker_id):
+        return {"ok": False, "error": "worker not found"}
+    mark_messages_read(worker_id, reader="teacher")
+    return {"ok": True, "messages": get_messages(worker_id)}
+
+
+@router.get("/messages/unread-count")
+def worker_unread_count(worker_id: str):
+    return {"ok": True, "unread": count_unread_for_teacher(worker_id)}
+
+
+@router.post("/messages")
+def worker_send_message(payload: WorkerMessageIn):
+    body = (payload.body or "").strip()
+    if not body:
+        return {"ok": False, "error": "Message cannot be empty."}
+    if not get_worker_by_id(payload.worker_id):
+        return {"ok": False, "error": "worker not found"}
+    create_message(payload.worker_id, sender="teacher", body=body)
+    return {"ok": True, "messages": get_messages(payload.worker_id)}
 
 
 # Reject fixes less precise than this — a coarse WiFi/IP location (common on

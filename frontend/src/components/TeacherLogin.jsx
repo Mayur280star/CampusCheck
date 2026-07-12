@@ -27,8 +27,8 @@ export function TeacherLogin({ onAuthed }) {
 
       <LiveFaceScan
         onResult={handleResult}
-        cta="Scan & login"
-        hint="Press Scan, then blink a couple of times while it captures."
+        cta="Start face login"
+        hint="Press start, then follow the live steps — blink and turn your head."
       />
     </div>
   )

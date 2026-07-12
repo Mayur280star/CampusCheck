@@ -5,7 +5,12 @@ from src.database.db import (
     admin_login,
     check_admin_exists,
     create_admin,
+    create_message,
+    get_message_threads,
+    get_messages,
+    get_worker_by_id,
     is_login_locked,
+    mark_messages_read,
     record_failed_login,
     reset_login_attempts,
 )
@@ -67,4 +72,38 @@ def admin_register_endpoint(payload: AdminRegisterIn):
     admin_out = dict(res[0])
     admin_out.pop("password", None)
     return {"ok": True, "admin": admin_out}
+
+
+# =========================
+# 💬 MESSAGING (admin/principal ⇄ teacher)
+# =========================
+class AdminMessageIn(BaseModel):
+    body: str
+
+
+@router.get("/messages/threads")
+def admin_message_threads():
+    """All teachers with a message thread + how many replies are unread."""
+    return {"ok": True, "threads": get_message_threads()}
+
+
+@router.get("/messages/{worker_id}")
+def admin_get_thread(worker_id: str):
+    """Full thread with one teacher. Opening it marks their replies as read."""
+    worker = get_worker_by_id(worker_id)
+    if not worker:
+        return {"ok": False, "error": "teacher not found"}
+    mark_messages_read(worker_id, reader="admin")
+    return {"ok": True, "worker": {"worker_id": worker_id, "name": worker.get("name")}, "messages": get_messages(worker_id)}
+
+
+@router.post("/messages/{worker_id}")
+def admin_send_message(worker_id: str, payload: AdminMessageIn):
+    body = (payload.body or "").strip()
+    if not body:
+        return {"ok": False, "error": "Message cannot be empty."}
+    if not get_worker_by_id(worker_id):
+        return {"ok": False, "error": "teacher not found"}
+    create_message(worker_id, sender="admin", body=body)
+    return {"ok": True, "messages": get_messages(worker_id)}
 

@@ -65,10 +65,13 @@ export const api = {
       body: { worker_id: workerId },
     }),
 
-  workerLoginByFace: (imageBase64) =>
+  // Randomized, server-signed action sequence for the live face check.
+  livenessSequence: () => requestJson('/worker/liveness-sequence'),
+
+  workerLoginByFace: (imageBase64, workerId = null, token = null) =>
     requestJson('/worker/login-by-face', {
       method: 'POST',
-      body: { image_base64: imageBase64 },
+      body: { image_base64: imageBase64, worker_id: workerId, token },
     }),
 
   // Randomized blink challenge (server-signed) — fetch one per verification attempt.
@@ -109,6 +112,20 @@ export const api = {
 
   // matches Streamlit get_open_attendance_sessions()
   openSessions: () => requestJson('/attendance/open-sessions'),
+
+  // Present vs absent today (admin "Today" dashboard)
+  todayRoster: () => requestJson('/attendance/today-roster'),
+
+  // Admin ⇄ teacher messaging
+  messageThreads: () => requestJson('/admin/messages/threads'),
+  adminThread: (workerId) => requestJson(`/admin/messages/${encodeURIComponent(workerId)}`),
+  adminSendMessage: (workerId, body) =>
+    requestJson(`/admin/messages/${encodeURIComponent(workerId)}`, { method: 'POST', body: { body } }),
+  workerMessages: (workerId) => requestJson(`/worker/messages?worker_id=${encodeURIComponent(workerId)}`),
+  workerUnreadCount: (workerId) =>
+    requestJson(`/worker/messages/unread-count?worker_id=${encodeURIComponent(workerId)}`),
+  workerSendMessage: (workerId, body) =>
+    requestJson('/worker/messages', { method: 'POST', body: { worker_id: workerId, body } }),
 
   // matches Streamlit force_checkout_worker(log_id)
   forceCheckoutOpenSession: (logId) =>

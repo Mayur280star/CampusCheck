@@ -6,6 +6,8 @@ import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { AdminRecordsPage } from './pages/AdminRecordsPage'
 import { AdminTeachersPage } from './pages/AdminTeachersPage'
 import { AttendanceHistoryPage } from './pages/AttendanceHistoryPage'
+import { AttendanceTodayPage } from './pages/AttendanceTodayPage'
+import { MessagesPage } from './pages/MessagesPage'
 import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -120,6 +122,7 @@ export default function App() {
 
   function renderDashboardPage() {
     if (role === 'admin') {
+      if (page === 'today') return <AttendanceTodayPage />
       if (page === 'teachers') return <AdminTeachersPage />
       if (page === 'records') return <AdminRecordsPage />
       if (page === 'reports') return <ReportsPage />
@@ -128,6 +131,7 @@ export default function App() {
     }
 
     // Settings (geofence map + app config) is admin-only — teachers never reach it.
+    if (page === 'messages') return <MessagesPage workerId={userId} />
     if (page === 'reports') return <AttendanceHistoryPage workerId={userId} />
     if (page === 'profile') return <ProfilePage workerId={userId} />
     return <TeacherDashboardPage workerId={userId} />

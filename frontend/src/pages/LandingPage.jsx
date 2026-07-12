@@ -1,5 +1,5 @@
 import React from 'react'
-import { ArrowRight, BarChart3, Camera, CheckCircle2, ShieldCheck, Sparkles, Users } from 'lucide-react'
+import { ArrowRight, BarChart3, Camera, CheckCircle2, ScanFace, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import { StatCard } from '../components/common/StatCard'
 
 export function LandingPage({ onNavigate }) {
@@ -11,10 +11,12 @@ export function LandingPage({ onNavigate }) {
           <h1>AI-Powered Teacher Attendance Management</h1>
           <p>Campus Check helps institutions verify teacher attendance with face recognition, clean admin workflows, and professional reporting.</p>
           <div className="heroActions">
-            <button className="btn btn-primary" onClick={() => onNavigate('register')}>
-              Get Started <ArrowRight size={17} />
+            <button className="btn btn-primary" onClick={() => onNavigate('login')}>
+              <ScanFace size={17} /> Log in &amp; check in
             </button>
-            <button className="btn btn-secondary" onClick={() => onNavigate('login')}>Learn More</button>
+            <button className="btn btn-secondary" onClick={() => onNavigate('register')}>
+              Create account <ArrowRight size={17} />
+            </button>
           </div>
         </div>
 
@@ -69,7 +71,12 @@ export function LandingPage({ onNavigate }) {
         <Sparkles size={26} />
         <h2>Ready to modernize campus attendance?</h2>
         <p>Give teachers a cleaner check-in experience and admins a dashboard they can trust.</p>
-        <button className="btn btn-primary" onClick={() => onNavigate('register')}>Get Started</button>
+        <div className="ctaActions">
+          <button className="btn btn-primary" onClick={() => onNavigate('login')}>
+            <ScanFace size={17} /> Log in to check in
+          </button>
+          <button className="btn btn-secondary" onClick={() => onNavigate('register')}>Create account</button>
+        </div>
       </section>
     </div>
   )

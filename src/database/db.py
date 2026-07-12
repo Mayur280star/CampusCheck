@@ -476,8 +476,16 @@ def update_app_settings(expected_start_time):
 # =========================
 def get_attendance_logs_for_date(target_date):
     """All workers' attendance rows for a single IST calendar day, in one query."""
-    start_dt = IST.localize(datetime.combine(target_date, datetime.min.time()))
-    end_dt = IST.localize(datetime.combine(target_date, datetime.max.time()))
+    return get_attendance_logs_for_range(target_date, target_date)
+
+
+def get_attendance_logs_for_range(start_date, end_date):
+    """All workers' attendance rows across an inclusive IST date range, in ONE
+    query. Uses the same IST-day boundaries as get_worker_attendance so grouping
+    the result per worker yields identical rows — this lets callers avoid a
+    per-worker query (an N+1) when they need every worker's logs for a period."""
+    start_dt = IST.localize(datetime.combine(start_date, datetime.min.time()))
+    end_dt = IST.localize(datetime.combine(end_date, datetime.max.time()))
 
     res = supabase.table("attendance_logs") \
         .select("*") \
@@ -529,3 +537,128 @@ def get_overview_stats(target_date=None):
         "late": late,
         "currently_checked_in": currently_checked_in
     }
+
+
+# =========================
+# 📋 TODAY'S ROSTER (present vs absent, for the admin dashboard)
+# =========================
+def get_today_roster(target_date=None):
+    """Split all workers into present / absent for the given IST day, with the
+    detail the admin needs to act (check-in time, whether still in, contact)."""
+    target_date = target_date or datetime.now(timezone.utc).astimezone(IST).date()
+
+    workers = get_all_workers()
+    logs_today = get_attendance_logs_for_date(target_date)
+
+    logs_by_worker = {}
+    for log in logs_today:
+        logs_by_worker.setdefault(log["worker_id"], []).append(log)
+
+    present, absent = [], []
+    for w in workers:
+        wid = w["worker_id"]
+        profile = _profile_from_row(wid, w)
+        wlogs = logs_by_worker.get(wid)
+        if wlogs:
+            earliest = min(wlogs, key=lambda log: log["check_in"])
+            open_now = any(not log.get("check_out") for log in wlogs)
+            hours = sum((log.get("hours_worked") or 0) for log in wlogs)
+            present.append({
+                "worker_id": wid,
+                "name": w.get("name"),
+                "check_in": earliest["check_in"],
+                "check_in_ist": format_ist(earliest["check_in"], "%I:%M %p"),
+                "area_name": earliest.get("area_name"),
+                "checked_in_now": open_now,
+                "hours_today": round(hours, 2),
+            })
+        else:
+            absent.append({
+                "worker_id": wid,
+                "name": w.get("name"),
+                "department": profile.get("department") or "",
+                "phone": profile.get("phone") or "",
+            })
+
+    present.sort(key=lambda x: x["check_in"])
+    absent.sort(key=lambda x: (x["name"] or "").lower())
+
+    return {
+        "date": target_date.isoformat(),
+        "total": len(workers),
+        "present_count": len(present),
+        "absent_count": len(absent),
+        "present": present,
+        "absent": absent,
+    }
+
+
+# =========================
+# 💬 MESSAGES (admin ⇄ teacher, one thread per teacher)
+# =========================
+def create_message(worker_id, sender, body):
+    """sender is 'admin' or 'teacher'. Returns the inserted row."""
+    data = {"worker_id": worker_id, "sender": sender, "body": body}
+    res = supabase.table("messages").insert(data).execute()
+    return res.data[0] if res.data else None
+
+
+def get_messages(worker_id):
+    res = supabase.table("messages") \
+        .select("*") \
+        .eq("worker_id", worker_id) \
+        .order("created_at") \
+        .execute()
+
+    logs = res.data or []
+    for m in logs:
+        m["created_at_ist"] = format_ist(m.get("created_at"), "%d %b, %I:%M %p")
+    return logs
+
+
+def mark_messages_read(worker_id, reader):
+    """Mark messages addressed TO `reader` as read. reader is 'admin' or 'teacher'."""
+    other = "teacher" if reader == "admin" else "admin"
+    supabase.table("messages") \
+        .update({"read_by_recipient": True}) \
+        .eq("worker_id", worker_id) \
+        .eq("sender", other) \
+        .eq("read_by_recipient", False) \
+        .execute()
+
+
+def count_unread_for_teacher(worker_id):
+    """Number of admin messages this teacher hasn't read yet."""
+    res = supabase.table("messages") \
+        .select("id") \
+        .eq("worker_id", worker_id) \
+        .eq("sender", "admin") \
+        .eq("read_by_recipient", False) \
+        .execute()
+    return len(res.data or [])
+
+
+def get_message_threads():
+    """One row per teacher who has any messages: last message + count of unread
+    teacher replies (so the admin sees who has responded)."""
+    res = supabase.table("messages").select("*").order("created_at", desc=True).execute()
+    rows = res.data or []
+    names = {w["worker_id"]: w["name"] for w in get_all_workers()}
+
+    threads = {}
+    for m in rows:
+        wid = m["worker_id"]
+        if wid not in threads:
+            threads[wid] = {
+                "worker_id": wid,
+                "name": names.get(wid, "Unknown"),
+                "last_body": m["body"],
+                "last_sender": m["sender"],
+                "last_at": m["created_at"],
+                "last_at_ist": format_ist(m.get("created_at"), "%d %b, %I:%M %p"),
+                "unread_from_teacher": 0,
+            }
+        if m["sender"] == "teacher" and not m.get("read_by_recipient"):
+            threads[wid]["unread_from_teacher"] += 1
+
+    return list(threads.values())
