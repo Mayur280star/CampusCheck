@@ -50,6 +50,7 @@
 }
 .rosterMeta svg { vertical-align: -1px; }
 
+.rosterActions { display: flex; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
 .rosterBadge {
   padding: 2px 8px;
   border-radius: 999px;

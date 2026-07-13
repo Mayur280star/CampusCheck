@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, Clock, MapPin, MessageSquare, Send, Users, UserX, X } from 'lucide-react'
+import { CheckCircle2, Clock, MapPin, MessageSquare, Send, UserCheck, Users, UserX, X } from 'lucide-react'
 import { api } from '../apiClient'
 import { StatCard } from '../components/common/StatCard'
 import { MessageThread } from '../components/common/MessageThread'
@@ -30,6 +30,7 @@ export function AttendanceTodayPage() {
   const [threadLoading, setThreadLoading] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [marking, setMarking] = useState('')
 
   const loadRoster = useCallback(async () => {
     setError('')
@@ -73,6 +74,21 @@ export function AttendanceTodayPage() {
     setActiveWorker(null)
     setThread([])
     setDraft('')
+  }
+
+  async function markPresent(a) {
+    if (!confirm(`Mark ${a.name || 'this teacher'} present manually? Use this only when their device can't check in.`)) return
+    setMarking(a.worker_id)
+    setError('')
+    try {
+      const res = await api.adminManualCheckIn(a.worker_id)
+      if (res?.status) await loadRoster()
+      else setError(res?.msg || 'Could not mark present')
+    } catch (e) {
+      setError(e?.message || 'Could not mark present')
+    } finally {
+      setMarking('')
+    }
   }
 
   async function send(bodyOverride) {
@@ -186,9 +202,19 @@ export function AttendanceTodayPage() {
                         {th ? ` · ${th.last_sender === 'teacher' ? 'replied' : 'asked'} ${th.last_at_ist}` : ''}
                       </div>
                     </div>
-                    <button className="btn btnSecondary btnSmall" onClick={() => openThread(a)}>
-                      <MessageSquare size={14} /> {th ? 'View' : 'Ask'}
-                    </button>
+                    <div className="rosterActions">
+                      <button
+                        className="btn btnSecondary btnSmall"
+                        disabled={marking === a.worker_id}
+                        onClick={() => markPresent(a)}
+                        title="Mark present manually (device fallback)"
+                      >
+                        <UserCheck size={14} /> {marking === a.worker_id ? '…' : 'Present'}
+                      </button>
+                      <button className="btn btnSecondary btnSmall" onClick={() => openThread(a)}>
+                        <MessageSquare size={14} /> {th ? 'View' : 'Ask'}
+                      </button>
+                    </div>
                   </div>
                 )
               })}

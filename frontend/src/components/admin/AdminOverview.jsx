@@ -64,6 +64,20 @@ export function AdminOverview() {
     }
   }
 
+  async function reject(workerId, name) {
+    if (!confirm(`Reject and remove the registration for "${name || 'this teacher'}"? This cannot be undone.`)) return
+    setApproving(workerId)
+    try {
+      await api.removeTeacher(workerId)
+      const pend = await api.pendingTeachers().catch(() => null)
+      setPending(pend?.pending || [])
+    } catch (e) {
+      setError(e?.message || 'Failed to reject teacher')
+    } finally {
+      setApproving('')
+    }
+  }
+
   async function forceCheckout(logId) {
     try {
       await api.forceCheckoutOpenSession(logId)
@@ -122,13 +136,22 @@ export function AdminOverview() {
                   <div className="rosterName">{p.name || 'Unnamed'}</div>
                   <div className="rosterMeta">Awaiting approval</div>
                 </div>
-                <button
-                  className="btn btnPrimary btnSmall"
-                  disabled={approving === p.worker_id}
-                  onClick={() => approve(p.worker_id)}
-                >
-                  {approving === p.worker_id ? 'Approving…' : 'Approve'}
-                </button>
+                <div className="rosterActions">
+                  <button
+                    className="btn btnPrimary btnSmall"
+                    disabled={approving === p.worker_id}
+                    onClick={() => approve(p.worker_id)}
+                  >
+                    {approving === p.worker_id ? '…' : 'Approve'}
+                  </button>
+                  <button
+                    className="btn btn-danger btnSmall"
+                    disabled={approving === p.worker_id}
+                    onClick={() => reject(p.worker_id, p.name)}
+                  >
+                    Reject
+                  </button>
+                </div>
               </div>
             ))}
           </div>

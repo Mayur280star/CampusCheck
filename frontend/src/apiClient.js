@@ -127,6 +127,12 @@ export const api = {
   pendingTeachers: () => requestJson('/admin/pending-teachers'),
   approveTeacher: (workerId) =>
     requestJson(`/admin/teachers/${encodeURIComponent(workerId)}/approve`, { method: 'POST' }),
+  removeTeacher: (workerId) =>
+    requestJson(`/admin/teachers/${encodeURIComponent(workerId)}`, { method: 'DELETE' }),
+
+  // Admin fallback: mark a teacher present when their device can't
+  adminManualCheckIn: (workerId) =>
+    requestJson('/admin/attendance/manual-checkin', { method: 'POST', body: { worker_id: workerId } }),
 
   // Admin ⇄ teacher messaging
   messageThreads: () => requestJson('/admin/messages/threads'),

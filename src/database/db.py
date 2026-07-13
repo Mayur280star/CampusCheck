@@ -222,6 +222,16 @@ def is_worker_approved(worker):
     return bool(worker.get("approved", True)) if worker else False
 
 
+def delete_worker(worker_id):
+    """Remove a teacher and their dependent rows. attendance_logs has a FK with
+    no cascade, so its rows must go first; messages cascade but we clear them
+    explicitly to be safe. audit_events keep their historical record."""
+    supabase.table("attendance_logs").delete().eq("worker_id", worker_id).execute()
+    supabase.table("messages").delete().eq("worker_id", worker_id).execute()
+    supabase.table("workers").delete().eq("worker_id", worker_id).execute()
+    get_all_workers.clear()
+
+
 # Editable teacher profile fields. The `workers` table has no dedicated columns
 # for these, so they live in the (otherwise unused) `voice_embedding` jsonb column
 # as a small JSON blob. Swap to real columns later without touching callers.
