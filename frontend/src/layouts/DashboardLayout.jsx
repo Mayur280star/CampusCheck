@@ -124,10 +124,32 @@ export function DashboardLayout({ children, role, userId, activePage, onNavigate
       if (role === 'admin') {
         setUserName('Admin')
         try {
-          const s = await api.openSessions()
+          const [s, ev, pend] = await Promise.all([
+            api.openSessions(),
+            api.auditEvents(12).catch(() => null),
+            api.pendingTeachers().catch(() => null),
+          ])
           if (cancelled) return
           const sessions = s?.sessions || []
           const n = []
+
+          // Teachers awaiting approval — surfaced first so the admin acts on them.
+          const pendingCount = (pend?.pending || []).length
+          if (pendingCount > 0) {
+            n.push({ id: 'pending', tone: 'warning', title: `${pendingCount} teacher(s) awaiting approval` })
+          }
+
+          // New members / sign-ins — so the admin sees who registered or logged in.
+          ;(ev?.events || []).forEach((e) => {
+            const who = e.worker_name || 'A teacher'
+            const when = e.created_at_ist ? ` · ${e.created_at_ist}` : ''
+            if (e.type === 'signup') {
+              n.push({ id: `ev-${e.id}`, tone: 'success', title: `New teacher registered: ${who}${when}` })
+            } else if (e.type === 'login') {
+              n.push({ id: `ev-${e.id}`, tone: 'info', title: `${who} signed in${when}` })
+            }
+          })
+
           if (sessions.length) {
             n.push({ id: 'open', tone: 'info', title: `${sessions.length} teacher(s) checked in right now` })
           }

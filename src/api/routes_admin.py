@@ -5,12 +5,18 @@ from src.database.db import (
     admin_login,
     check_admin_exists,
     create_admin,
+    approve_worker,
+    check_in_worker,
     create_message,
+    delete_worker,
     get_message_threads,
     get_messages,
+    get_pending_workers,
+    get_recent_audit_events,
     get_worker_by_id,
     is_login_locked,
     mark_messages_read,
+    record_audit_event,
     record_failed_login,
     reset_login_attempts,
 )
@@ -79,6 +85,59 @@ def admin_register_endpoint(payload: AdminRegisterIn):
 # =========================
 class AdminMessageIn(BaseModel):
     body: str
+
+
+@router.get("/audit-events")
+def admin_audit_events(limit: int = 20):
+    """Recent identity events (new signups + face logins) for the dashboard."""
+    return {"ok": True, "events": get_recent_audit_events(limit=limit)}
+
+
+@router.get("/pending-teachers")
+def admin_pending_teachers():
+    """Teachers who registered but need admin approval before they can sign in."""
+    return {"ok": True, "pending": get_pending_workers()}
+
+
+@router.post("/teachers/{worker_id}/approve")
+def admin_approve_teacher(worker_id: str):
+    worker = get_worker_by_id(worker_id)
+    if not worker:
+        return {"ok": False, "error": "teacher not found"}
+    approve_worker(worker_id)
+    record_audit_event("approve", worker_id=worker_id, worker_name=worker.get("name"),
+                        detail="Approved by admin")
+    return {"ok": True}
+
+
+@router.delete("/teachers/{worker_id}")
+def admin_remove_teacher(worker_id: str):
+    """Reject a pending signup / remove a teacher, plus their attendance + messages."""
+    worker = get_worker_by_id(worker_id)
+    if not worker:
+        return {"ok": False, "error": "teacher not found"}
+    delete_worker(worker_id)
+    record_audit_event("remove", worker_id=worker_id, worker_name=worker.get("name"),
+                        detail="Removed by admin")
+    return {"ok": True}
+
+
+class ManualCheckInIn(BaseModel):
+    worker_id: str
+
+
+@router.post("/attendance/manual-checkin")
+def admin_manual_checkin(payload: ManualCheckInIn):
+    """Admin fallback: mark a teacher present when their device can't (phone /
+    GPS / camera failure). Creates a normal attendance session, tagged as manual."""
+    worker = get_worker_by_id(payload.worker_id)
+    if not worker:
+        return {"status": False, "msg": "teacher not found"}
+    result = check_in_worker(payload.worker_id, area_name="Manual (admin)")
+    if result.get("status"):
+        record_audit_event("manual_checkin", worker_id=payload.worker_id,
+                            worker_name=worker.get("name"), detail="Marked present by admin")
+    return result
 
 
 @router.get("/messages/threads")

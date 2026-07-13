@@ -21,6 +21,8 @@ export function AdminTeachersPage() {
   const [summary, setSummary] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [removing, setRemoving] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -44,7 +46,26 @@ export function AdminTeachersPage() {
     return () => {
       cancelled = true
     }
-  }, [startDate, endDate])
+  }, [startDate, endDate, reloadKey])
+
+  async function removeTeacher(id, name) {
+    if (
+      !confirm(
+        `Permanently remove "${name || 'this teacher'}" and ALL their attendance records and messages? This cannot be undone.`,
+      )
+    )
+      return
+    setRemoving(id)
+    setError('')
+    try {
+      await api.removeTeacher(id)
+      setReloadKey((k) => k + 1)
+    } catch (e) {
+      setError(e?.message || 'Failed to remove teacher')
+    } finally {
+      setRemoving('')
+    }
+  }
 
   const rows = useMemo(
     () => summary.map((s) => ({ id: s.worker_id, name: s.name, total: s.total_hours, overtime: s.overtime_hours })),
@@ -87,6 +108,7 @@ export function AdminTeachersPage() {
                 <th>Name</th>
                 <th>Total Hours</th>
                 <th>Overtime</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -95,6 +117,15 @@ export function AdminTeachersPage() {
                   <td>{r.name}</td>
                   <td>{hrs(r.total)}</td>
                   <td>{hrs(r.overtime)}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <button
+                      className="btn btn-danger btnSmall"
+                      disabled={!r.id || removing === r.id}
+                      onClick={() => removeTeacher(r.id, r.name)}
+                    >
+                      {removing === r.id ? 'Removing…' : 'Remove'}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

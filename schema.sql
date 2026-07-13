@@ -10,7 +10,8 @@ create table workers (
     name text not null,
     hourly_rate numeric default 0,
     face_embedding jsonb,
-    voice_embedding jsonb
+    voice_embedding jsonb,
+    approved boolean not null default false  -- new signups stay pending until an admin approves
 );
 
 create table attendance_logs (
@@ -57,3 +58,16 @@ create table messages (
 );
 
 create index if not exists messages_worker_idx on messages (worker_id, created_at);
+
+-- Audit trail for identity events (new signups, face logins) so the admin can
+-- see, from the dashboard, who registered / signed in and when.
+create table audit_events (
+    id bigint generated always as identity primary key,
+    type text not null,               -- 'signup' | 'login'
+    worker_id uuid,
+    worker_name text,
+    detail text,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists audit_events_created_idx on audit_events (created_at desc);

@@ -1,0 +1,134 @@
+============================================================
+ CampusCheck — Free Deployment Guide
+============================================================
+
+Stack (all free tiers):
+  - Database : Supabase   (already set up)
+  - Backend  : Render      (FastAPI + dlib, Python 3.12)
+  - Frontend : Vercel      (React / Vite static site)
+
+All three give HTTPS, which is REQUIRED for the camera + GPS to work.
+
+------------------------------------------------------------
+ STEP 0 — Commit the deploy-prep changes (already made in repo)
+------------------------------------------------------------
+Three fixes were applied so deployment works:
+  - Added fastapi + uvicorn to requirements.txt (were missing)
+  - Pinned Python 3.12 via .python-version + runtime.txt
+    (dlib only has wheels for 3.12 — not 3.13/3.14)
+  - Frontend API URL is now configurable via VITE_API_BASE
+    (was hardcoded to localhost)
+
+Commit them (PowerShell, on your feature branch):
+
+  git add requirements.txt frontend/src/apiClient.js .python-version runtime.txt
+  git commit -m "Deploy prep: fastapi/uvicorn deps, pin Python 3.12, configurable API base"
+  git push
+
+Then merge your PR into `main` on GitHub (or deploy the branch directly —
+both Render and Vercel let you choose the branch).
+
+------------------------------------------------------------
+ STEP 1 — Database (Supabase)   [mostly done]
+------------------------------------------------------------
+  - Already set up.
+  - Make sure the `messages` table exists. In Supabase -> SQL Editor, run:
+
+      create table messages (
+          id bigint generated always as identity primary key,
+          worker_id uuid references workers(worker_id) on delete cascade,
+          sender text not null check (sender in ('admin', 'teacher')),
+          body text not null,
+          created_at timestamptz not null default now(),
+          read_by_recipient boolean not null default false
+      );
+      create index if not exists messages_worker_idx on messages (worker_id, created_at);
+
+      create table audit_events (
+          id bigint generated always as identity primary key,
+          type text not null,
+          worker_id uuid,
+          worker_name text,
+          detail text,
+          created_at timestamptz not null default now()
+      );
+      create index if not exists audit_events_created_idx on audit_events (created_at desc);
+
+  - Keep your SUPABASE_URL and SUPABASE_KEY handy (from your .env).
+
+------------------------------------------------------------
+ STEP 2 — Backend on Render (free)
+------------------------------------------------------------
+  1. Go to render.com -> sign up with GitHub.
+  2. New -> Web Service -> connect the CampusCheck repo -> pick branch (main).
+  3. Settings:
+       Root Directory : (leave blank = repo root)
+       Runtime        : Python
+       Build Command  : pip install -r requirements.txt
+       Start Command  : uvicorn api:app --host 0.0.0.0 --port $PORT
+       Instance Type  : Free
+  4. Environment variables (Advanced -> Add):
+       SUPABASE_URL    = <your supabase url>
+       SUPABASE_KEY    = <your supabase key>
+       PYTHON_VERSION  = 3.12.7
+  5. Create Web Service. First build takes ~5-10 min (dlib + streamlit are big).
+  6. You'll get a URL like: https://campuscheck-api.onrender.com
+     Test it:  https://campuscheck-api.onrender.com/health
+     Should return: {"ok":true}
+
+------------------------------------------------------------
+ STEP 3 — Frontend on Vercel (free)
+------------------------------------------------------------
+  1. Go to vercel.com -> sign up with GitHub.
+  2. Add New -> Project -> import CampusCheck.
+  3. Settings:
+       Root Directory      : frontend
+       Framework Preset    : Vite (auto-detected)
+       Environment Variable:
+         VITE_API_BASE = https://campuscheck-api.onrender.com
+         (your Render URL from Step 2 — NO trailing slash)
+  4. Deploy. You'll get a URL like: https://campuscheck.vercel.app
+
+  NOTE: VITE_API_BASE is read at BUILD time. If you ever change the backend
+  URL, update the env var and redeploy the frontend.
+
+------------------------------------------------------------
+ STEP 4 — Use it at school
+------------------------------------------------------------
+  - Give teachers/admin the VERCEL URL (e.g. https://campuscheck.vercel.app).
+  - HTTPS means camera + precise GPS work on phones.
+  - The face model loads automatically from a CDN.
+
+------------------------------------------------------------
+ CAVEATS (important)
+------------------------------------------------------------
+  1. Render free spins down after ~15 min idle. The FIRST request each
+     morning has a ~30-60s cold start, then it's fast. To avoid it, add a
+     free uptime pinger at cron-job.org hitting .../health every 10 min.
+
+  2. Render free = 512 MB RAM. Face recognition (dlib + models + streamlit
+     import) is memory-heavy. Likely fine for one school's light use, but if
+     the backend crashes/restarts during face verify (out of memory), options:
+       (a) Move backend to Hugging Face Spaces (Docker) - free, 16 GB RAM.
+       (b) Bump Render to Starter (~$7/mo) for more RAM.
+       (c) Slim the backend by removing the streamlit import from the API
+           path (used only for caching decorators; swap to functools.lru_cache)
+           - cuts a lot of memory and keeps Render free comfortable.
+
+  3. CORS is already open (api.py allows all origins), so the Vercel frontend
+     can call the Render backend with no extra config.
+
+  4. Security hardening (later): the Supabase key lives only in the backend
+     env (never in the frontend). Consider enabling Row Level Security on your
+     Supabase tables before real production use.
+
+============================================================
+ QUICK REFERENCE
+============================================================
+  Backend start command : uvicorn api:app --host 0.0.0.0 --port $PORT
+  Backend build command : pip install -r requirements.txt
+  Backend env vars      : SUPABASE_URL, SUPABASE_KEY, PYTHON_VERSION=3.12.7
+  Frontend root dir     : frontend
+  Frontend env var      : VITE_API_BASE = <render backend url>
+  Health check          : <backend-url>/health  ->  {"ok":true}
+============================================================

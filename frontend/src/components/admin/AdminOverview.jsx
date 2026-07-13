@@ -16,6 +16,8 @@ function formatYmd(d) {
 export function AdminOverview() {
   const [stats, setStats] = useState(null)
   const [openSessions, setOpenSessions] = useState([])
+  const [pending, setPending] = useState([])
+  const [approving, setApproving] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -30,10 +32,12 @@ export function AdminOverview() {
         // For the current backend, React can load stats via overview endpoint and open sessions from open-sessions.
         const overview = await api.overviewStats()
         const sessions = await api.openSessions()
+        const pend = await api.pendingTeachers().catch(() => null)
 
         if (!alive) return
         setStats(overview?.stats || overview)
         setOpenSessions(sessions?.sessions || [])
+        setPending(pend?.pending || [])
       } catch (e) {
         if (!alive) return
         setError(e?.message || 'Failed to load admin overview')
@@ -46,6 +50,33 @@ export function AdminOverview() {
       alive = false
     }
   }, [])
+
+  async function approve(workerId) {
+    setApproving(workerId)
+    try {
+      await api.approveTeacher(workerId)
+      const pend = await api.pendingTeachers().catch(() => null)
+      setPending(pend?.pending || [])
+    } catch (e) {
+      setError(e?.message || 'Failed to approve teacher')
+    } finally {
+      setApproving('')
+    }
+  }
+
+  async function reject(workerId, name) {
+    if (!confirm(`Reject and remove the registration for "${name || 'this teacher'}"? This cannot be undone.`)) return
+    setApproving(workerId)
+    try {
+      await api.removeTeacher(workerId)
+      const pend = await api.pendingTeachers().catch(() => null)
+      setPending(pend?.pending || [])
+    } catch (e) {
+      setError(e?.message || 'Failed to reject teacher')
+    } finally {
+      setApproving('')
+    }
+  }
 
   async function forceCheckout(logId) {
     try {
@@ -86,6 +117,46 @@ export function AdminOverview() {
           <StatCard key={t.label} icon={t.icon} label={t.label} value={t.value} caption={t.caption} />
         ))}
       </div>
+
+      {pending.length > 0 && (
+        <section className="card">
+          <div className="cardHeader">
+            <div>
+              <div className="sectionLabel">🔐 Pending approvals ({pending.length})</div>
+              <div className="hint">New teachers can’t sign in or check in until you approve them.</div>
+            </div>
+          </div>
+          <div className="rosterList">
+            {pending.map((p) => (
+              <div key={p.worker_id} className="rosterRow">
+                <div className="rosterAvatar rosterAvatarMuted">
+                  {(p.name || '?').trim().slice(0, 2).toUpperCase()}
+                </div>
+                <div className="rosterInfo">
+                  <div className="rosterName">{p.name || 'Unnamed'}</div>
+                  <div className="rosterMeta">Awaiting approval</div>
+                </div>
+                <div className="rosterActions">
+                  <button
+                    className="btn btnPrimary btnSmall"
+                    disabled={approving === p.worker_id}
+                    onClick={() => approve(p.worker_id)}
+                  >
+                    {approving === p.worker_id ? '…' : 'Approve'}
+                  </button>
+                  <button
+                    className="btn btn-danger btnSmall"
+                    disabled={approving === p.worker_id}
+                    onClick={() => reject(p.worker_id, p.name)}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="card">
         <div className="cardHeader">
