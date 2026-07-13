@@ -1,4 +1,7 @@
-const API_BASE = 'http://127.0.0.1:8000/api'
+// Backend origin: set VITE_API_BASE at build time in production (e.g. your
+// Render URL). Falls back to the local dev server. '/api' is appended here.
+const API_ORIGIN = (import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000').replace(/\/$/, '')
+const API_BASE = `${API_ORIGIN}/api`
 
 async function requestJson(path, { method = 'GET', body } = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -87,7 +90,7 @@ export const api = {
   workerAttendanceAreas: () => requestJson('/worker/attendance-areas'),
 
 
-  workerCheckIn: (workerId, areaName, coords) =>
+  workerCheckIn: (workerId, areaName, coords, ticket = null) =>
     requestJson('/worker/check-in', {
       method: 'POST',
       body: {
@@ -96,6 +99,7 @@ export const api = {
         lat: coords?.lat ?? null,
         lon: coords?.lon ?? null,
         accuracy: coords?.accuracy ?? null,
+        ticket: ticket ?? null,
       },
     }),
 
@@ -115,6 +119,14 @@ export const api = {
 
   // Present vs absent today (admin "Today" dashboard)
   todayRoster: () => requestJson('/attendance/today-roster'),
+
+  // Recent identity events (new signups + face logins) for the admin dashboard
+  auditEvents: (limit = 20) => requestJson(`/admin/audit-events?limit=${encodeURIComponent(limit)}`),
+
+  // Teacher signup approval
+  pendingTeachers: () => requestJson('/admin/pending-teachers'),
+  approveTeacher: (workerId) =>
+    requestJson(`/admin/teachers/${encodeURIComponent(workerId)}/approve`, { method: 'POST' }),
 
   // Admin ⇄ teacher messaging
   messageThreads: () => requestJson('/admin/messages/threads'),

@@ -195,6 +195,33 @@ def update_worker_hourly_rate(worker_id, hourly_rate):
     get_all_workers.clear()
 
 
+# =========================
+# ✅ APPROVAL GATING (new signups start pending until an admin approves)
+# =========================
+def get_pending_workers():
+    """Teachers who have registered but aren't approved yet."""
+    res = supabase.table("workers") \
+        .select("worker_id,name") \
+        .eq("approved", False) \
+        .execute()
+    return res.data or []
+
+
+def approve_worker(worker_id):
+    supabase.table("workers") \
+        .update({"approved": True}) \
+        .eq("worker_id", worker_id) \
+        .execute()
+    get_all_workers.clear()
+    return get_worker_by_id(worker_id)
+
+
+def is_worker_approved(worker):
+    # Default True so the gate is a no-op until the `approved` column is added
+    # (pre-migration behaviour is unchanged).
+    return bool(worker.get("approved", True)) if worker else False
+
+
 # Editable teacher profile fields. The `workers` table has no dedicated columns
 # for these, so they live in the (otherwise unused) `voice_embedding` jsonb column
 # as a small JSON blob. Swap to real columns later without touching callers.
@@ -501,7 +528,7 @@ def get_overview_stats(target_date=None):
 
     target_date = target_date or datetime.now(timezone.utc).astimezone(IST).date()
 
-    workers = get_all_workers()
+    workers = [w for w in get_all_workers() if is_worker_approved(w)]
     logs_today = get_attendance_logs_for_date(target_date)
     settings = get_app_settings()
 
@@ -547,7 +574,8 @@ def get_today_roster(target_date=None):
     detail the admin needs to act (check-in time, whether still in, contact)."""
     target_date = target_date or datetime.now(timezone.utc).astimezone(IST).date()
 
-    workers = get_all_workers()
+    # Only approved teachers count toward the roster (pending signups excluded).
+    workers = [w for w in get_all_workers() if is_worker_approved(w)]
     logs_today = get_attendance_logs_for_date(target_date)
 
     logs_by_worker = {}
@@ -662,3 +690,31 @@ def get_message_threads():
             threads[wid]["unread_from_teacher"] += 1
 
     return list(threads.values())
+
+
+# =========================
+# 🛡️ AUDIT EVENTS (identity trail: signups + face logins)
+# =========================
+def record_audit_event(event_type, worker_id=None, worker_name=None, detail=None):
+    """Best-effort audit log — must never block the action it records."""
+    try:
+        supabase.table("audit_events").insert({
+            "type": event_type,
+            "worker_id": worker_id,
+            "worker_name": worker_name,
+            "detail": detail,
+        }).execute()
+    except Exception:
+        pass
+
+
+def get_recent_audit_events(limit=20):
+    res = supabase.table("audit_events") \
+        .select("*") \
+        .order("created_at", desc=True) \
+        .limit(limit) \
+        .execute()
+    rows = res.data or []
+    for r in rows:
+        r["created_at_ist"] = format_ist(r.get("created_at"), "%d %b, %I:%M %p")
+    return rows

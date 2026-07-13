@@ -7,8 +7,8 @@ from pydantic import BaseModel
 from PIL import Image
 import numpy as np
 
-from src.ml.face_pipeline import get_single_face_embedding
-from src.database.db import create_worker
+from src.ml.face_pipeline import get_single_face_embedding, predict_worker_by_face
+from src.database.db import create_worker, record_audit_event
 
 router = APIRouter(tags=["signup"])
 
@@ -49,6 +49,15 @@ def worker_signup(payload: WorkerSignupIn):
     if emb is None:
         raise HTTPException(status_code=400, detail="No face detected in the provided image")
 
+    # Anti-impersonation: refuse to register a face that already belongs to a
+    # teacher. Blocks duplicate accounts and registering a colleague's face.
+    detected, _all, _n = predict_worker_by_face(img_np)
+    if detected:
+        raise HTTPException(
+            status_code=409,
+            detail="This face is already registered to a teacher. Contact your admin if this is a mistake.",
+        )
+
     res = create_worker(
         name=payload.name.strip(),
         hourly_rate=float(payload.hourly_rate or 0),
@@ -59,5 +68,12 @@ def worker_signup(payload: WorkerSignupIn):
         raise HTTPException(status_code=400, detail="Registration failed")
 
     worker = res[0]
+    # Surface the new member to the admin dashboard.
+    record_audit_event(
+        "signup",
+        worker_id=worker.get("worker_id"),
+        worker_name=worker.get("name"),
+        detail="New teacher registered via face signup",
+    )
     return {"ok": True, "worker": worker}
 

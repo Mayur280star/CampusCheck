@@ -5,12 +5,16 @@ from src.database.db import (
     admin_login,
     check_admin_exists,
     create_admin,
+    approve_worker,
     create_message,
     get_message_threads,
     get_messages,
+    get_pending_workers,
+    get_recent_audit_events,
     get_worker_by_id,
     is_login_locked,
     mark_messages_read,
+    record_audit_event,
     record_failed_login,
     reset_login_attempts,
 )
@@ -79,6 +83,29 @@ def admin_register_endpoint(payload: AdminRegisterIn):
 # =========================
 class AdminMessageIn(BaseModel):
     body: str
+
+
+@router.get("/audit-events")
+def admin_audit_events(limit: int = 20):
+    """Recent identity events (new signups + face logins) for the dashboard."""
+    return {"ok": True, "events": get_recent_audit_events(limit=limit)}
+
+
+@router.get("/pending-teachers")
+def admin_pending_teachers():
+    """Teachers who registered but need admin approval before they can sign in."""
+    return {"ok": True, "pending": get_pending_workers()}
+
+
+@router.post("/teachers/{worker_id}/approve")
+def admin_approve_teacher(worker_id: str):
+    worker = get_worker_by_id(worker_id)
+    if not worker:
+        return {"ok": False, "error": "teacher not found"}
+    approve_worker(worker_id)
+    record_audit_event("approve", worker_id=worker_id, worker_name=worker.get("name"),
+                        detail="Approved by admin")
+    return {"ok": True}
 
 
 @router.get("/messages/threads")

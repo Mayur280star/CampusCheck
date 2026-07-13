@@ -208,11 +208,11 @@ export function WorkerDashboard({ workerId }) {
   const canCheckIn = !busy && insideArea && !checkedIn
   const canCheckOut = !busy && checkedIn
 
-  async function doCheckIn() {
+  async function doCheckIn(ticket) {
     setBusy(true)
     setFeedback(null)
     try {
-      const res = await api.workerCheckIn(workerId, matchedArea?.name, coords)
+      const res = await api.workerCheckIn(workerId, matchedArea?.name, coords, ticket)
       if (res?.status) {
         setFeedback({ type: 'success', text: res.msg || 'Checked in.' })
         await refreshStatus()
@@ -226,14 +226,20 @@ export function WorkerDashboard({ workerId }) {
     }
   }
 
-  // Called after the live blink+identity scan passes for the current teacher.
+  // Called after the live liveness + identity scan passes for the current teacher.
+  // The scan returns a short-lived server ticket proving the face was matched —
+  // check-in requires it, so attendance can't be marked without a real face.
   async function handleVerified(res) {
     setVerifyOpen(false)
     if (!res?.ok) {
       setFeedback({ type: 'danger', text: res?.error || 'Face verification failed.' })
       return
     }
-    await doCheckIn()
+    if (!res?.ticket) {
+      setFeedback({ type: 'danger', text: 'Verification incomplete — please scan again.' })
+      return
+    }
+    await doCheckIn(res.ticket)
   }
 
   async function doCheckOut() {

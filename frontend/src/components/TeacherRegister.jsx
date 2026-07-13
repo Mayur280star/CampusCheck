@@ -5,6 +5,7 @@ import { StatusMessage } from './StatusMessage'
 export function TeacherRegister({ teacherName: initialName, onAuthed }) {
   const [teacherName, setTeacherName] = useState(initialName || '')
   const [error, setError] = useState('')
+  const [submitted, setSubmitted] = useState(false)
   const [signupImage, setSignupImage] = useState(null)
   const [signupBusy, setSignupBusy] = useState(false)
   const [cameraStatus, setCameraStatus] = useState('idle')
@@ -162,8 +163,9 @@ export function TeacherRegister({ teacherName: initialName, onAuthed }) {
       const res = await api.workerSignupByFace(teacherName.trim(), signupImage)
       if (!res?.ok) throw new Error(res?.error || 'Signup failed')
 
-      const nextWorkerId = res?.worker?.worker_id || ''
-      onAuthed({ userId: String(nextWorkerId) })
+      // New teachers start pending — an admin must approve before they can sign
+      // in. So we DON'T auto-log-in; we show a confirmation instead.
+      setSubmitted(true)
     } catch (e) {
       setError(e?.message || 'Signup failed')
     } finally {
@@ -177,6 +179,18 @@ export function TeacherRegister({ teacherName: initialName, onAuthed }) {
       : cameraStatus === 'requesting'
         ? 'Requesting camera permission...'
         : cameraError || 'Camera not ready.'
+
+  if (submitted) {
+    return (
+      <div>
+        <div className="sectionLabel">Registration submitted ✅</div>
+        <div className="statusMessage status-success">
+          Thanks, {teacherName.trim() || 'teacher'} — your registration is now <strong>awaiting admin
+          approval</strong>. You'll be able to sign in and check in once your admin approves you.
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div>

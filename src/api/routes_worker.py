@@ -28,7 +28,11 @@ from src.database.db import (
     get_messages,
     mark_messages_read,
     count_unread_for_teacher,
+    record_audit_event,
+    is_worker_approved,
 )
+
+_PENDING_MSG = "Your registration is awaiting admin approval. Please try again once approved."
 from src.geo import is_within_area
 from src.ml.face_pipeline import predict_worker_by_face, analyze_actions
 
@@ -100,6 +104,35 @@ def _valid_liveness_token(token):
     return abs(time.time() - ts) <= _CHALLENGE_TTL_S
 
 
+# A check-in ticket is proof that THIS worker's face was matched server-side just
+# now. The server issues it only after a successful face-verify for the worker,
+# and check-in requires it — so attendance can't be marked for someone by simply
+# POSTing their worker_id. Short-lived so it can't be stockpiled.
+_CHECKIN_TICKET_TTL_S = 180
+
+
+def _make_checkin_ticket(worker_id):
+    ts = int(time.time())
+    body = f"checkin:{worker_id}:{ts}"
+    return f"{body}.{_sign(body)}"
+
+
+def _valid_checkin_ticket(ticket, worker_id):
+    if not ticket:
+        return False
+    try:
+        body, sig = ticket.rsplit(".", 1)
+        tag, wid, ts_s = body.split(":")
+        ts = int(ts_s)
+    except Exception:
+        return False
+    if tag != "checkin" or wid != str(worker_id):
+        return False
+    if not hmac.compare_digest(_sign(body), sig):
+        return False
+    return abs(time.time() - ts) <= _CHECKIN_TICKET_TTL_S
+
+
 def _parse_challenge(token):
     """Returns (action, param) from a valid, fresh token, else None.
     No token => backward-compatible single blink."""
@@ -152,6 +185,7 @@ class WorkerCheckInIn(BaseModel):
     lat: float | None = None
     lon: float | None = None
     accuracy: float | None = None   # GPS accuracy radius in metres, if known
+    ticket: str | None = None       # proof of a just-completed server-side face match
 
 
 class WorkerCheckOutIn(BaseModel):
@@ -177,6 +211,8 @@ def worker_login_by_id(payload: WorkerLoginByIdIn):
     worker = get_worker_by_id(payload.worker_id)
     if not worker:
         return {"ok": False, "error": "worker not found"}
+    if not is_worker_approved(worker):
+        return {"ok": False, "error": _PENDING_MSG}
     return {"ok": True, "worker": worker}
 
 
@@ -220,8 +256,23 @@ def worker_login_by_face(payload: WorkerLoginByFaceIn):
     worker = get_worker_by_id(matched_worker_id)
     if not worker:
         return {"ok": False, "error": "Matched user missing in database"}
+    if not is_worker_approved(worker):
+        return {"ok": False, "error": _PENDING_MSG, "faces_detected": n_faces}
 
-    return {"ok": True, "worker": worker, "faces_detected": n_faces}
+    out = {"ok": True, "worker": worker, "faces_detected": n_faces}
+    if payload.worker_id and matched_worker_id == payload.worker_id:
+        # Check-in re-verification: hand back a short-lived ticket proving this
+        # worker's face was just matched. Check-in requires it (anti-proxy).
+        out["ticket"] = _make_checkin_ticket(matched_worker_id)
+    else:
+        # An actual login (from the login screen) — surface it to the admin.
+        record_audit_event(
+            "login",
+            worker_id=matched_worker_id,
+            worker_name=worker.get("name"),
+            detail="Face login",
+        )
+    return out
 
 
 class FaceVerifyIn(BaseModel):
@@ -464,6 +515,12 @@ def _resolve_geofence(lat, lon, accuracy=None):
 
 @router.post("/check-in")
 def worker_check_in(payload: WorkerCheckInIn):
+    # Identity gate: check-in must carry a fresh ticket proving THIS worker's face
+    # was matched server-side moments ago. Stops marking attendance for someone
+    # else by posting their worker_id directly.
+    if not _valid_checkin_ticket(payload.ticket, payload.worker_id):
+        return {"status": False, "msg": "Face verification required — scan your face to check in."}
+
     allowed, reason, matched_area = _resolve_geofence(payload.lat, payload.lon, payload.accuracy)
 
     if not allowed:
